@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { MoreVertical } from "lucide-react-native";
 import Screen from "@/components/ui/Screen";
 import StatCard from "@/components/ui/StatCard";
@@ -19,6 +20,7 @@ import { UserService } from "@/services/user.service";
 import { type User } from "@/types/user";
 import { Ionicons } from "@expo/vector-icons";
 import Search, { useSearch } from "@/features/shared/Search";
+import { getPlayerPresence } from "@/shared/playerPresence";
 
 export default function AdminPlayers() {
   const [users, setUsers] = useState<User[]>([]);
@@ -46,34 +48,44 @@ export default function AdminPlayers() {
     u.activationCode,
   ]);
 
-
   const notify = (msg: string) =>
     Platform.OS === "web" ? window.alert(msg) : Alert.alert("Players", msg);
 
-  const fetchUsers = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
+// Update fetchUsers to accept silent = false
+const fetchUsers = useCallback(async (silent = false) => {
+  try {
+    if (!silent) setLoading(true);
+    setError(null);
 
-      const data = await UserService.list();
-      const list: User[] = Array.isArray(data)
-        ? data
-        : ((data as any)?.users ?? (data as any)?.data ?? []);
+    const data = await UserService.list();
+    const list: User[] = Array.isArray(data)
+      ? data
+      : ((data as any)?.users ?? (data as any)?.data ?? []);
 
-      setUsers(list);
-    } catch (err: any) {
-      console.error("Failed to fetch players:", err);
+    setUsers(list);
+  } catch (err: any) {
+    console.error("Failed to fetch players:", err);
+    if (!silent) {
       setError(
         err?.response?.data?.message || "Could not load players from server.",
       );
-    } finally {
-      setLoading(false);
     }
-  }, []);
+  } finally {
+    if (!silent) setLoading(false);
+  }
+}, []);
 
-  useEffect(() => {
-    fetchUsers();
-  }, [fetchUsers]);
+useFocusEffect(
+  useCallback(() => {
+    void fetchUsers(false);
+
+    const interval = setInterval(() => {
+      void fetchUsers(true);
+    }, 15_000);
+
+    return () => clearInterval(interval);
+  }, [fetchUsers]),
+);
 
   const activeCount = players.filter((u) => u.isActivated).length;
   const pendingCount = players.filter((u) => !u.isActivated).length;
@@ -187,16 +199,15 @@ export default function AdminPlayers() {
       title="Players & Activation Codes"
       subtitle="Manage player accounts and share activation codes via the three-dot menu."
     >
-
       <Search
-  value={query}
-  onChangeText={setQuery}
-  placeholder="Search by name, phone, or code…"
-  resultCount={filteredItems.length}
-/>
-  
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Search by name, phone, or code…"
+        resultCount={filteredItems.length}
+      />
+
       {/* Summary Stats */}
-    <View className="mb-4 flex-row gap-3">
+      <View className="mb-4 flex-row gap-3">
         <View className="flex-1">
           <StatCard
             label="Total Players"
@@ -226,7 +237,7 @@ export default function AdminPlayers() {
             {error}
           </Text>
           <Pressable
-            onPress={fetchUsers}
+            onPress={()=>fetchUsers}
             className="mt-2 self-start rounded-lg bg-red-600 px-3 py-1.5"
           >
             <Text className="text-xs font-bold text-white">Retry</Text>
@@ -237,7 +248,7 @@ export default function AdminPlayers() {
       {/* Players Table */}
       <View className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <ScrollView horizontal showsHorizontalScrollIndicator>
-          <View className="min-w-[640px]">
+          <View className="min-w-[880px]">
             {/* Table Header */}
             <View className="flex-row border-b border-slate-200 bg-slate-100 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/80">
               <Text className="w-40 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
@@ -251,6 +262,12 @@ export default function AdminPlayers() {
               </Text>
               <Text className="w-28 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
                 Status
+              </Text>
+              <Text className="w-28 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                Presence
+              </Text>
+              <Text className="w-40 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                Activity
               </Text>
               <Text className="w-24 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
                 Joined
@@ -284,6 +301,8 @@ export default function AdminPlayers() {
                       day: "numeric",
                     })
                   : "-";
+                const { isOnline, lastActivityText, lastLoginText } =
+                  getPlayerPresence(player as any);
 
                 return (
                   <View
@@ -311,6 +330,50 @@ export default function AdminPlayers() {
                       <StatusPill
                         status={player.isActivated ? "ACTIVE" : "PENDING"}
                       />
+                    </View>
+
+                    {/* Online / Offline Badge */}
+                    <View className="w-28">
+                      <View
+                        className={`self-start flex-row items-center gap-1.5 rounded-full border px-2.5 py-0.5 ${
+                          isOnline
+                            ? "border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/60"
+                            : "border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
+                        }`}
+                      >
+                        <View
+                          className={`h-2 w-2 rounded-full ${
+                            isOnline ? "bg-emerald-500" : "bg-slate-400"
+                          }`}
+                        />
+                        <Text
+                          className={`text-xs font-bold ${
+                            isOnline
+                              ? "text-emerald-700 dark:text-emerald-300"
+                              : "text-slate-600 dark:text-slate-300"
+                          }`}
+                        >
+                          {isOnline ? "Online" : "Offline"}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Last Activity & Last Login */}
+                    <View className="w-40 pr-2">
+                      <Text
+                        numberOfLines={1}
+                        className="text-xs text-slate-700 dark:text-slate-200"
+                      >
+                        <Text className="font-semibold">Active: </Text>
+                        {lastActivityText}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400"
+                      >
+                        <Text className="font-medium">Login: </Text>
+                        {lastLoginText}
+                      </Text>
                     </View>
 
                     <Text className="w-24 text-xs text-slate-500 dark:text-slate-400">
