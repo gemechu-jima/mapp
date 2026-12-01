@@ -1,17 +1,20 @@
+import { FlatList, View } from "react-native";
+import type { Game } from "@/types/game";
+import GameCard from "./GameCard";
+import { TranslatedText as Text } from "@/components/common/TranslatedText";
 
-import { FlatList, View } from 'react-native';
-import type { Game } from '@/types/game';
-import GameCard from './GameCard';
-
-import { TranslatedText as Text } from '@/components/common/TranslatedText';
 type GameListProps = {
   games: Game[];
   onGamePress: (game: Game) => void;
+  refreshing?: boolean;
+  onRefresh?: () => void;
 };
 
 export default function GameList({
   games,
   onGamePress,
+  refreshing = false,
+  onRefresh,
 }: GameListProps) {
   if (games.length === 0) {
     return (
@@ -21,7 +24,7 @@ export default function GameList({
         </Text>
 
         <Text className="mt-2 text-center text-sm text-slate-500 dark:text-slate-400">
-          Please check again later for new Bingo games.
+          Please check again later for new Lucky Draw games.
         </Text>
       </View>
     );
@@ -32,11 +35,10 @@ export default function GameList({
       data={games}
       keyExtractor={(item) => String(item.id)}
       renderItem={({ item }) => (
-        <GameCard
-          game={item}
-          onPress={onGamePress}
-        />
+        <GameCard game={item} onPress={onGamePress} />
       )}
+      refreshing={refreshing}
+      onRefresh={onRefresh}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{ paddingBottom: 24 }}
     />

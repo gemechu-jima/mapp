@@ -11,7 +11,7 @@ import FeatureNotice from "@/features/shared/FeatureNotice";
 import { GameService } from "@/services/game.service";
 import { NumberService } from "@/services/number.service";
 import type { Game } from "@/types/game";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 
 export default function AdminNumbers() {
@@ -22,7 +22,6 @@ export default function AdminNumbers() {
   const [loading, setLoading] = useState(true);
   const [loadingNumbers, setLoadingNumbers] = useState(false);
 
-  // Load games on mount
   useEffect(() => {
     GameService.getAll()
       .then((list) => {
@@ -33,22 +32,28 @@ export default function AdminNumbers() {
       .finally(() => setLoading(false));
   }, []);
 
-  // Load numbers when selected game changes
-  useEffect(() => {
-    if (!selectedGame) return;
+  const loadNumbers = useCallback(async (game: Game) => {
     setSelected([]);
     setLoadingNumbers(true);
-    NumberService.getForGame(selectedGame.id)
-      .then((list) => {
-        setNumbers(normalizeNumberCells(list, selectedGame.totalNumbers));
-      })
-      .catch(() => {
-        setNumbers([]);
-      })
-      .finally(() => setLoadingNumbers(false));
-  }, [selectedGame]);
+    try {
+      const list = await NumberService.getForGame(game.id);
+      setNumbers(normalizeNumberCells(list, game.totalNumbers));
+    } catch {
+      setNumbers([]);
+    } finally {
+      setLoadingNumbers(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedGame) return;
+    loadNumbers(selectedGame);
+  }, [selectedGame, loadNumbers]);
 
   const { available, reserved, confirmed } = getNumberStats(numbers);
+  const underReviewCount = numbers.filter(
+    (n) => n.status === "RESERVED" && n.expiresAt === null,
+  ).length;
 
   return (
     <Screen
@@ -67,7 +72,7 @@ export default function AdminNumbers() {
       ) : (
         <>
           <View className="mb-4 flex-row flex-wrap gap-2">
-            {games.slice(0, 6).map((g) => (
+            {games.map((g) => (
               <AppButton
                 key={g.id}
                 title={g.title}
@@ -78,8 +83,8 @@ export default function AdminNumbers() {
           </View>
 
           <FeatureNotice
-            title="Status consistency"
-            body="Confirmed numbers are locked. Reservation expiry and status transitions are enforced by the backend."
+            title="Status & Hold Rules"
+            body="Confirmed numbers are locked. Reserved numbers with submitted payment proofs have frozen expiry until verified or rejected."
           />
 
           <NumberBoard
@@ -95,21 +100,32 @@ export default function AdminNumbers() {
               selectedGame ? (
                 <SectionTitle
                   title={selectedGame.title}
-                  caption={`${available} available · ${reserved} reserved · ${confirmed} confirmed`}
+                  caption={`${available} available · ${reserved} reserved (${underReviewCount} under review) · ${confirmed}/${selectedGame.minConfirmedToDraw} min to draw`}
                 />
               ) : null
             }
             footer={
               <View className="mt-5 gap-2">
-                <AppButton
-                  title="Clear selection"
-                  variant="secondary"
-                  disabled={!selected.length}
-                  onPress={() => setSelected([])}
-                />
+                <View className="flex-row gap-2">
+                  <View className="flex-1">
+                    <AppButton
+                      title="Refresh board"
+                      variant="secondary"
+                      onPress={() => selectedGame && loadNumbers(selectedGame)}
+                    />
+                  </View>
+                  <View className="flex-1">
+                    <AppButton
+                      title="Clear selection"
+                      variant="secondary"
+                      disabled={!selected.length}
+                      onPress={() => setSelected([])}
+                    />
+                  </View>
+                </View>
                 <Text className="text-xs leading-5 text-slate-500 dark:text-slate-400">
-                  Selected: {selected.length} number(s). Confirmed numbers are
-                  read-only.
+                  Selected: {selected.length} available number(s). Max per player:{" "}
+                  {selectedGame?.maxNumbersPerPlayer ?? 10}.
                 </Text>
               </View>
             }

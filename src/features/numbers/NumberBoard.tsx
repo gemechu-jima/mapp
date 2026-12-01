@@ -1,8 +1,9 @@
 import { type ReactNode } from "react";
 import { View } from "react-native";
-import { Slash, X } from "lucide-react-native";
+import { Lock, Slash, X } from "lucide-react-native";
 import { TranslatedText as Text } from "@/components/common/TranslatedText";
 import NumberGrid, { type NumberCell } from "@/features/numbers/NumberGrid";
+import type { NumberStatus } from "@/types/number";
 
 export function normalizeNumberCells(
   rawList: any,
@@ -16,17 +17,28 @@ export function normalizeNumberCells(
 
   if (list.length > 0) {
     return list.map((n: any) => {
-      const expiry = n.reservedUntil || n.expiresAt;
+      // Only treat RESERVED as expired if expiresAt is non-null AND in the past.
+      // When expiresAt is null on a RESERVED row, payment proof is under review (frozen).
+      const hasExpiry = n.expiresAt !== null && n.expiresAt !== undefined && n.expiresAt !== "";
       const isExpired =
         n.status === "RESERVED" &&
-        expiry &&
-        new Date(expiry).getTime() < Date.now();
+        hasExpiry &&
+        new Date(n.expiresAt).getTime() <= Date.now();
+
+      const resolvedStatus: NumberStatus = isExpired
+        ? "AVAILABLE"
+        : n.status === "CONFIRMED"
+          ? "CONFIRMED"
+          : n.status === "RESERVED"
+            ? "RESERVED"
+            : "AVAILABLE";
 
       return {
-        id: n.id,
-        number: n.number,
-        status: isExpired ? "AVAILABLE" : n.status,
-        reservedBy: n.reservedBy ?? n.userId ?? null,
+        id: Number(n.id),
+        number: Number(n.number),
+        status: resolvedStatus,
+        reservedBy: n.userId ?? n.reservedBy ?? null,
+        expiresAt: isExpired ? null : (n.expiresAt ?? null),
       };
     });
   }
@@ -37,6 +49,7 @@ export function normalizeNumberCells(
       number: i + 1,
       status: "AVAILABLE" as const,
       reservedBy: null,
+      expiresAt: null,
     }));
   }
 
@@ -66,7 +79,16 @@ export function NumberLegend() {
           <Slash size={12} strokeWidth={4} color="#16a34a" />
         </View>
         <Text className="text-xs font-bold text-amber-800 dark:text-amber-300">
-          Reserved (Green /)
+          Reserved
+        </Text>
+      </View>
+
+      <View className="flex-row items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 dark:border-amber-800 dark:bg-amber-950/40">
+        <View className="h-4 w-4 items-center justify-center rounded-full bg-amber-100">
+          <Lock size={11} strokeWidth={3} color="#d97706" />
+        </View>
+        <Text className="text-xs font-bold text-amber-800 dark:text-amber-300">
+          Under Review
         </Text>
       </View>
 
@@ -75,7 +97,7 @@ export function NumberLegend() {
           <X size={12} strokeWidth={4} color="#dc2626" />
         </View>
         <Text className="text-xs font-bold text-red-800 dark:text-red-300">
-          Confirmed (Red ✕)
+          Confirmed
         </Text>
       </View>
     </View>
@@ -87,6 +109,7 @@ type NumberBoardProps = {
   selected: number[];
   onToggle: (id: number) => void;
   currentUserId?: string | number | null;
+  disabled?: boolean;
   loading?: boolean;
   loadingText?: string;
   showLegend?: boolean;
@@ -99,6 +122,7 @@ export default function NumberBoard({
   selected,
   onToggle,
   currentUserId,
+  disabled = false,
   loading = false,
   loadingText = "Loading numbers…",
   showLegend = true,
@@ -118,6 +142,7 @@ export default function NumberBoard({
           numbers={numbers}
           selected={selected}
           currentUserId={currentUserId ?? undefined}
+          disabled={disabled}
           onToggle={onToggle}
         />
       )}

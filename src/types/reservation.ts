@@ -1,4 +1,5 @@
 import type { User } from './user';
+import type { NumberStatus, ReserveNumberDto } from './number';
 
 export const ReservationStatus = {
   PENDING: 'PENDING',
@@ -12,7 +13,7 @@ export type ReservationStatus = (typeof ReservationStatus)[keyof typeof Reservat
 export interface ReservationNumber {
   id: number;
   number: number;
-  status: string;
+  status: NumberStatus | string;
 }
 
 export interface ReservationResponse {
@@ -21,19 +22,17 @@ export interface ReservationResponse {
   numberId: number;
   gameId: number;
   status: ReservationStatus;
-  expiresAt: string;
+  reservedAt?: string | null;
+  confirmedAt?: string | null;
+  expiresAt: string | null;
   createdAt: string;
   updatedAt?: string;
-  user?: User;
+  user?: Partial<User> & { name?: string };
   number?: ReservationNumber;
   gameTitle?: string;
 }
 
 export type Reservation = ReservationResponse;
 
-export interface CreateReservationDto {
-  userId?: string | number;
-  numberId: number;
-  gameId: number;
-  minutes: number;
-}
+// Reuse ReserveNumberDto directly instead of duplicating fields
+export type CreateReservationDto = ReserveNumberDto;

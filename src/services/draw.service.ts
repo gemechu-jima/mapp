@@ -1,58 +1,54 @@
-import { api } from './api';
-import type { CreateDrawDto, DrawResponse } from '@/types/draw';
+import { api } from "./api";
+import type { DrawResponse, VoidDrawDto } from "@/types/draw";
 
-export interface OfficialDrawWinner {
-  place: number;
-  tierName?: string;
-  pct?: number;
-  reservationId: number;
-  numberId?: number;
-  number: number;
-  displayName: string;
-  prizeAmount: number;
-  userId?: number;
-}
-
-export interface OfficialDrawResult {
-  id: number;
-  gameId: number;
-  status: 'COMPLETED';
-  winners: OfficialDrawWinner[];
-  createdAt: string;
-}
-
-export interface DrawHistoryRecord {
-  id: number;
-  gameId: number;
-  gameTitle: string;
-  gameTotalNumbers?: number;
-  numberPrice?: number;
-  status: 'COMPLETED';
-  winners: OfficialDrawWinner[];
-  totalPrize: number;
-  createdAt: string;
+function extractErrorMessage(err: any, fallback: string): Error {
+  const serverMsg = err?.response?.data?.message || err?.response?.data?.error;
+  if (serverMsg && typeof serverMsg === "string") {
+    return new Error(serverMsg);
+  }
+  return err instanceof Error ? err : new Error(fallback);
 }
 
 export const DrawService = {
-  async createDraw(data: CreateDrawDto): Promise<DrawResponse> {
-    return (await api.post<DrawResponse>('/draws', data)).data;
+  async drawNow(gameId: number): Promise<DrawResponse> {
+    try {
+      return (await api.post<DrawResponse>(`/draws/game/${gameId}/draw-now`))
+        .data;
+    } catch (err) {
+      throw extractErrorMessage(err, "Could not run the draw.");
+    }
   },
-  async getById(id: number): Promise<DrawResponse> {
-    return (await api.get<DrawResponse>(`/draws/${id}`)).data;
+
+  async voidDraw(
+    drawId: number,
+    data: VoidDrawDto = {},
+  ): Promise<DrawResponse> {
+    try {
+      return (await api.post<DrawResponse>(`/draws/${drawId}/void`, data)).data;
+    } catch (err) {
+      throw extractErrorMessage(err, "Could not void this draw.");
+    }
   },
+
+  async getOfficialResults(gameId: number): Promise<DrawResponse[]> {
+    const res = await api.get<DrawResponse[]>(`/draws/game/${gameId}/results`);
+    return Array.isArray(res.data) ? res.data : [];
+  },
+
   async getByGame(gameId: number): Promise<DrawResponse[]> {
-    return (await api.get<DrawResponse[]>(`/draws/game/${gameId}`)).data;
+    return this.getOfficialResults(gameId);
   },
+
+  async getDrawHistory(): Promise<DrawResponse[]> {
+    const res = await api.get<DrawResponse[]>("/draws/history");
+    return Array.isArray(res.data) ? res.data : [];
+  },
+
   async resetGame(gameId: number): Promise<void> {
-    await api.delete(`/draws/game/${gameId}`);
-  },
-  async drawNow(gameId: number): Promise<OfficialDrawResult> {
-    return (await api.post<OfficialDrawResult>(`/draws/game/${gameId}/draw-now`)).data;
-  },
-  async getOfficialResults(gameId: number): Promise<OfficialDrawResult[]> {
-    return (await api.get<OfficialDrawResult[]>(`/draws/game/${gameId}/results`)).data;
-  },
-  async getDrawHistory(): Promise<DrawHistoryRecord[]> {
-    return (await api.get<DrawHistoryRecord[]>('/draws/history')).data;
+    try {
+      await api.delete(`/draws/game/${gameId}`);
+    } catch (err) {
+      throw extractErrorMessage(err, "Could not reset game draw.");
+    }
   },
 };

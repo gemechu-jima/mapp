@@ -14,15 +14,11 @@ import StatCard from "@/components/ui/StatCard";
 import FeatureNotice from "@/features/shared/FeatureNotice";
 import StatusPill from "@/components/ui/StatusPill";
 import DrawResultCard from "@/features/draws/DrawResultCard";
-import {
-  DrawService,
-  type OfficialDrawResult,
-  type OfficialDrawWinner,
-} from "@/services/draw.service";
+import { DrawService } from "@/services/draw.service";
 import { GameService } from "@/services/game.service";
 import { NumberService } from "@/services/number.service";
-import type { Game } from "@/types/game";
-import { GameStatus } from "@/types/game";
+import type { DrawResponse, DrawWinner } from "@/types/draw";
+import { GameStatus, type Game } from "@/types/game";
 import { TranslatedText as Text } from "@/components/common/TranslatedText";
 
 interface ConfirmedEntry {
@@ -42,39 +38,66 @@ const WHEEL_SIZE = 260;
 const WHEEL_RADIUS = WHEEL_SIZE / 2;
 const BADGE_OFFSET = WHEEL_RADIUS - 28;
 
-// Extracts dynamic tiers from the game's prizeDistribution
 function getGamePrizeTiers(game: Game | null): PrizeTier[] {
   if (!game) return [];
-  const rawDist = (game as any).prizeDistribution;
+  const rawDist = game.prizeDistribution;
   const dist = (typeof rawDist === "string"
     ? JSON.parse(rawDist)
-    : rawDist) || { first: 60, second: 20, third: 10, fourth: 0, system: 10 };
+    : rawDist) || {
+    first: 50,
+    second: 30,
+    third: 20,
+    fourth: 0,
+  };
 
   const tiers: PrizeTier[] = [];
   if (Number(dist.first) > 0) {
-    tiers.push({ place: 1, label: "1st Place", pct: Number(dist.first), icon: "🥇", color: "#eab308" });
+    tiers.push({
+      place: 1,
+      label: "1st Place",
+      pct: Number(dist.first),
+      icon: "🥇",
+      color: "#eab308",
+    });
   }
   if (Number(dist.second) > 0) {
-    tiers.push({ place: 2, label: "2nd Place", pct: Number(dist.second), icon: "🥈", color: "#94a3b8" });
+    tiers.push({
+      place: 2,
+      label: "2nd Place",
+      pct: Number(dist.second),
+      icon: "🥈",
+      color: "#94a3b8",
+    });
   }
   if (Number(dist.third) > 0) {
-    tiers.push({ place: 3, label: "3rd Place", pct: Number(dist.third), icon: "🥉", color: "#d97706" });
+    tiers.push({
+      place: 3,
+      label: "3rd Place",
+      pct: Number(dist.third),
+      icon: "🥉",
+      color: "#d97706",
+    });
   }
   if (Number(dist.fourth) > 0) {
-    tiers.push({ place: 4, label: "4th Place", pct: Number(dist.fourth), icon: "🎖️", color: "#a855f7" });
+    tiers.push({
+      place: 4,
+      label: "4th Place",
+      pct: Number(dist.fourth),
+      icon: "🎖️",
+      color: "#a855f7",
+    });
   }
 
   if (tiers.length === 0) {
     return [
-      { place: 1, label: "1st Place", pct: 60, icon: "🥇", color: "#eab308" },
-      { place: 2, label: "2nd Place", pct: 20, icon: "🥈", color: "#94a3b8" },
-      { place: 3, label: "3rd Place", pct: 10, icon: "🥉", color: "#d97706" },
+      { place: 1, label: "1st Place", pct: 50, icon: "🥇", color: "#eab308" },
+      { place: 2, label: "2nd Place", pct: 30, icon: "🥈", color: "#94a3b8" },
+      { place: 3, label: "3rd Place", pct: 20, icon: "🥉", color: "#d97706" },
     ];
   }
   return tiers;
 }
 
-// Samples 12 evenly distributed numbers across the total pool (covers 1..200 range)
 function getInitialWheelNumbers(all: ConfirmedEntry[]): ConfirmedEntry[] {
   if (all.length <= 12) return all;
   const step = all.length / 12;
@@ -86,11 +109,10 @@ function getInitialWheelNumbers(all: ConfirmedEntry[]): ConfirmedEntry[] {
   return sampled;
 }
 
-// Randomly samples count distinct entries from the pool (optionally excluding a number)
 function pickRandomNumbers(
   pool: ConfirmedEntry[],
   count: number,
-  excludeNumber?: number
+  excludeNumber?: number,
 ): ConfirmedEntry[] {
   if (pool.length === 0) return [];
   const filtered =
@@ -102,7 +124,6 @@ function pickRandomNumbers(
   const shuffled = [...source].sort(() => 0.5 - Math.random());
   if (shuffled.length >= count) return shuffled.slice(0, count);
 
-  // If pool has fewer than count items, repeat to fill slots
   const res: ConfirmedEntry[] = [];
   for (let i = 0; i < count; i++) {
     res.push(shuffled[i % shuffled.length]);
@@ -115,27 +136,38 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export default function AdminDraw() {
   const [games, setGames] = useState<Game[]>([]);
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
-  const [confirmedNumbers, setConfirmedNumbers] = useState<ConfirmedEntry[]>([]);
-  const [displayedWheelNumbers, setDisplayedWheelNumbers] = useState<ConfirmedEntry[]>([]);
+  const [confirmedNumbers, setConfirmedNumbers] = useState<ConfirmedEntry[]>(
+    [],
+  );
+  const [displayedWheelNumbers, setDisplayedWheelNumbers] = useState<
+    ConfirmedEntry[]
+  >([]);
   const [totalCount, setTotalCount] = useState(0);
   const [drawing, setDrawing] = useState(false);
-  const [results, setResults] = useState<OfficialDrawResult[]>([]);
+  const [results, setResults] = useState<DrawResponse[]>([]);
   const [loadingGames, setLoadingGames] = useState(true);
 
-  // Dynamic multi-spin tracking
-  const [currentSpinningTier, setCurrentSpinningTier] = useState<PrizeTier | null>(null);
-  const [revealedWinners, setRevealedWinners] = useState<OfficialDrawWinner[]>([]);
-  const [lastWinnerAnnounced, setLastWinnerAnnounced] = useState<OfficialDrawWinner | null>(null);
+  const [currentSpinningTier, setCurrentSpinningTier] =
+    useState<PrizeTier | null>(null);
+  const [revealedWinners, setRevealedWinners] = useState<DrawWinner[]>([]);
+  const [lastWinnerAnnounced, setLastWinnerAnnounced] =
+    useState<DrawWinner | null>(null);
 
-  // Wheel rotation animations & dynamic cycling ref
   const spinValue = useRef(new Animated.Value(0)).current;
   const currentRotation = useRef(0);
-  const cyclingIntervalRef = useRef<any>(null);
+  const cyclingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(
+    null,
+  );
+
+  const clearCycling = () => {
+    if (cyclingIntervalRef.current) {
+      clearInterval(cyclingIntervalRef.current);
+      cyclingIntervalRef.current = null;
+    }
+  };
 
   useEffect(() => {
-    return () => {
-      if (cyclingIntervalRef.current) clearInterval(cyclingIntervalRef.current);
-    };
+    return () => clearCycling();
   }, []);
 
   const notify = (title: string, msg: string) =>
@@ -143,7 +175,6 @@ export default function AdminDraw() {
       ? window.alert(`${title}\n${msg}`)
       : Alert.alert(title, msg);
 
-  // 1. Load active/drawing/completed games eligible for inspection
   useEffect(() => {
     GameService.getAll()
       .then((list) => {
@@ -151,7 +182,7 @@ export default function AdminDraw() {
           (g) =>
             g.status === GameStatus.ACTIVE ||
             g.status === GameStatus.DRAWING ||
-            g.status === GameStatus.COMPLETED
+            g.status === GameStatus.COMPLETED,
         );
         setGames(eligible);
         if (eligible.length > 0) setSelectedGame(eligible[0]);
@@ -160,9 +191,9 @@ export default function AdminDraw() {
       .finally(() => setLoadingGames(false));
   }, []);
 
-  // 2. Load confirmed numbers & official results when game changes
   useEffect(() => {
     if (!selectedGame) return;
+    clearCycling();
     setConfirmedNumbers([]);
     setResults([]);
     setRevealedWinners([]);
@@ -172,9 +203,13 @@ export default function AdminDraw() {
     spinValue.setValue(0);
 
     NumberService.getConfirmedByGame(selectedGame.id)
-      .then((res: ConfirmedEntry[]) => {
-        setConfirmedNumbers(res);
-        setDisplayedWheelNumbers(getInitialWheelNumbers(res));
+      .then((res) => {
+        const mapped = (Array.isArray(res) ? res : []).map((n: any) => ({
+          id: n.id,
+          number: n.number,
+        }));
+        setConfirmedNumbers(mapped);
+        setDisplayedWheelNumbers(getInitialWheelNumbers(mapped));
         setTotalCount(selectedGame.totalNumbers);
       })
       .catch(() => {});
@@ -182,50 +217,65 @@ export default function AdminDraw() {
     DrawService.getOfficialResults(selectedGame.id)
       .then((res) => {
         setResults(res);
-        if (res.length > 0 && res[0].winners) {
-          setRevealedWinners(res[0].winners);
+        const completed = res.find((r) => r.status === "COMPLETED");
+        if (completed?.winners) {
+          setRevealedWinners(completed.winners);
         }
       })
       .catch(() => {});
-  }, [selectedGame]);
+  }, [selectedGame, spinValue]);
 
   const confirmedCount = confirmedNumbers.length;
-  const pct = totalCount > 0 ? Math.round((confirmedCount / totalCount) * 100) : 0;
+  const minRequired = Number(selectedGame?.minConfirmedToDraw) || 1;
+  const meetsMinConfirmed = confirmedCount >= minRequired;
+  const pct =
+    totalCount > 0 ? Math.round((confirmedCount / totalCount) * 100) : 0;
 
-  // Dynamic tiers based on game's prize distribution
   const configuredTiers = getGamePrizeTiers(selectedGame);
-  const totalDrawSlots = Math.min(confirmedCount > 0 ? confirmedCount : configuredTiers.length, configuredTiers.length);
+  const totalDrawSlots = Math.min(
+    confirmedCount > 0 ? confirmedCount : configuredTiers.length,
+    configuredTiers.length,
+  );
 
-  const hasOfficialResult = results.length > 0;
-  const displayWinners = hasOfficialResult ? results[0].winners : revealedWinners;
-  const isComplete = hasOfficialResult || (displayWinners.length >= totalDrawSlots && totalDrawSlots > 0);
+  const completedResult = results.find((r) => r.status === "COMPLETED") ?? null;
+  const hasCompletedResult = Boolean(completedResult);
+  const displayWinners = completedResult
+    ? completedResult.winners
+    : revealedWinners;
+  const isComplete =
+    hasCompletedResult ||
+    (displayWinners.length >= totalDrawSlots && totalDrawSlots > 0);
 
-  // Numbers already drawn for visual indicator on the wheel
   const drawnNumbers = displayWinners.map((w) => Number(w.number));
 
-  // 3. Multi-spin execution flow: One confirmation prompt, then spins dynamically for each tier
   const handleStartDraw = async () => {
     if (!selectedGame || drawing || isComplete) return;
 
-    if (confirmedCount === 0) {
-      notify("Cannot draw", "There are no eligible confirmed numbers for this game.");
+    if (!meetsMinConfirmed) {
+      notify(
+        "Minimum tickets not met",
+        `Need at least ${minRequired} confirmed ticket(s) to draw (currently ${confirmedCount}).`,
+      );
       return;
     }
 
-    // Single confirmation prompt before starting the draw sequence
     const tierSummary = configuredTiers
       .slice(0, totalDrawSlots)
       .map((t) => `${t.label} (${t.pct}%)`)
       .join(", ");
 
     const confirmed = await new Promise<boolean>((resolve) => {
-      const promptMsg = `Start official draw for "${selectedGame.title}"?\n\nThis will spin and draw ${totalDrawSlots} winner(s) based on prize distribution:\n${tierSummary}`;
+      const promptMsg = `Start official draw for "${selectedGame.title}"?\n\nThis will spin and draw ${totalDrawSlots} winner(s) from ${confirmedCount} confirmed tickets:\n${tierSummary}`;
       if (Platform.OS === "web") {
         resolve(window.confirm(promptMsg));
       } else {
         Alert.alert("Confirm Draw", promptMsg, [
           { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-          { text: "Yes, Start Draw", style: "destructive", onPress: () => resolve(true) },
+          {
+            text: "Yes, Start Draw",
+            style: "destructive",
+            onPress: () => resolve(true),
+          },
         ]);
       }
     });
@@ -237,12 +287,9 @@ export default function AdminDraw() {
     setLastWinnerAnnounced(null);
 
     try {
-      // Execute the official server-side draw
       const officialResult = await DrawService.drawNow(selectedGame.id);
       const allWinners = officialResult.winners || [];
-
-      // Sequentially spin the wheel for each winner dynamically (1st, 2nd, 3rd, 4th)
-      const accumulated: OfficialDrawWinner[] = [];
+      const accumulated: DrawWinner[] = [];
 
       for (let i = 0; i < allWinners.length; i++) {
         const winner = allWinners[i];
@@ -256,32 +303,34 @@ export default function AdminDraw() {
 
         setCurrentSpinningTier(tier);
 
-        // 1. Start dynamic cycling: numbers cycle rapidly every 80ms across the full 1..200 pool
-        if (cyclingIntervalRef.current) clearInterval(cyclingIntervalRef.current);
+        clearCycling();
         cyclingIntervalRef.current = setInterval(() => {
           setDisplayedWheelNumbers(pickRandomNumbers(confirmedNumbers, 12));
         }, 80);
 
-        // 2. Select target slot on the wheel for the winner to land under the pointer (12 o'clock)
         const targetSlot = Math.floor(Math.random() * 12);
         const landingAngle = (360 - targetSlot * 30) % 360;
         const baseRotations = 1800 + Math.floor(Math.random() * 2) * 360;
         const currentNormalized = currentRotation.current % 360;
         const deltaToAlign = (landingAngle - currentNormalized + 360) % 360;
-        const targetRotation = currentRotation.current + baseRotations + deltaToAlign;
+        const targetRotation =
+          currentRotation.current + baseRotations + deltaToAlign;
 
-        // 3. Halfway through the spin (1200ms), lock the final slots so winner lands on targetSlot
         const lockTimer = setTimeout(() => {
-          if (cyclingIntervalRef.current) {
-            clearInterval(cyclingIntervalRef.current);
-            cyclingIntervalRef.current = null;
-          }
-          const other11 = pickRandomNumbers(confirmedNumbers, 11, Number(winner.number));
+          clearCycling();
+          const other11 = pickRandomNumbers(
+            confirmedNumbers,
+            11,
+            Number(winner.number),
+          );
           const finalSlots: ConfirmedEntry[] = [];
           let otherIdx = 0;
           for (let s = 0; s < 12; s++) {
             if (s === targetSlot) {
-              finalSlots.push({ id: winner.reservationId || winner.number, number: winner.number });
+              finalSlots.push({
+                id: winner.numberId || winner.number,
+                number: winner.number,
+              });
             } else {
               finalSlots.push(other11[otherIdx++] || { id: s, number: s + 1 });
             }
@@ -289,7 +338,6 @@ export default function AdminDraw() {
           setDisplayedWheelNumbers(finalSlots);
         }, 1200);
 
-        // 4. Spin animation with natural deceleration to land winner precisely at the pointer
         await new Promise<void>((resolve) => {
           Animated.timing(spinValue, {
             toValue: targetRotation,
@@ -299,68 +347,118 @@ export default function AdminDraw() {
           }).start(() => {
             currentRotation.current = targetRotation;
             clearTimeout(lockTimer);
-            if (cyclingIntervalRef.current) {
-              clearInterval(cyclingIntervalRef.current);
-              cyclingIntervalRef.current = null;
-            }
+            clearCycling();
             resolve();
           });
         });
 
-        // 5. Reveal winner for this tier
         accumulated.push(winner);
         setRevealedWinners([...accumulated]);
         setLastWinnerAnnounced(winner);
 
-        // Short dramatic pause before moving to next spin (WITHOUT asking again)
         if (i < allWinners.length - 1) {
           await sleep(1500);
         }
       }
 
-      // Finalize draw
-      setResults([officialResult]);
+      setResults((prev) => [officialResult, ...prev]);
       setCurrentSpinningTier(null);
-      notify("Draw complete", `All ${allWinners.length} winners have been successfully drawn!`);
+      notify(
+        "Draw complete",
+        `All ${allWinners.length} winners have been successfully drawn!`,
+      );
     } catch (e: any) {
-      if (cyclingIntervalRef.current) {
-        clearInterval(cyclingIntervalRef.current);
-        cyclingIntervalRef.current = null;
-      }
+      clearCycling();
       notify(
         "Draw failed",
-        e?.response?.data?.message ?? "Could not complete the draw. Please try again."
+        e?.message ??
+          e?.response?.data?.message ??
+          "Could not complete the draw.",
       );
     } finally {
-      if (cyclingIntervalRef.current) {
-        clearInterval(cyclingIntervalRef.current);
-        cyclingIntervalRef.current = null;
-      }
+      clearCycling();
       setDrawing(false);
       setCurrentSpinningTier(null);
     }
   };
 
-  // 4. Admin Reset (for re-drawing or testing)
+  const handleVoidDraw = async (draw: DrawResponse) => {
+    const reason =
+      Platform.OS === "web"
+        ? window.prompt(
+            "Enter reason for voiding this draw:",
+            "Voided by administrator",
+          )
+        : "Voided by administrator";
+
+    if (Platform.OS === "web" && reason === null) return;
+
+    const ok =
+      Platform.OS === "web"
+        ? true
+        : await new Promise<boolean>((r) =>
+            Alert.alert(
+              "Void Draw",
+              "Void this draw and reopen the game with a fresh seed?",
+              [
+                { text: "Cancel", style: "cancel", onPress: () => r(false) },
+                {
+                  text: "Void Draw",
+                  style: "destructive",
+                  onPress: () => r(true),
+                },
+              ],
+            ),
+          );
+
+    if (!ok) return;
+
+    try {
+      const voided = await DrawService.voidDraw(draw.id, {
+        reason: reason || "Voided by administrator",
+      });
+      setResults((prev) =>
+        prev.map((r) =>
+          r.id === draw.id ? { ...r, ...voided, status: "VOID" } : r,
+        ),
+      );
+      setRevealedWinners([]);
+      setLastWinnerAnnounced(null);
+      setDisplayedWheelNumbers(getInitialWheelNumbers(confirmedNumbers));
+      currentRotation.current = 0;
+      spinValue.setValue(0);
+      notify(
+        "Draw voided",
+        "Draw marked VOID and game reopened for a fresh draw.",
+      );
+    } catch (e: any) {
+      notify("Void failed", e?.message ?? "Could not void draw.");
+    }
+  };
+
   const handleReset = async () => {
     if (!selectedGame) return;
-    const ok = Platform.OS === "web"
-      ? window.confirm(`Reset draw for "${selectedGame.title}"? This clears the results so you can spin again.`)
-      : await new Promise((r) =>
-          Alert.alert("Reset Draw", `Reset draw for "${selectedGame.title}"?`, [
-            { text: "Cancel", style: "cancel", onPress: () => r(false) },
-            { text: "Reset", style: "destructive", onPress: () => r(true) },
-          ])
-        );
+    const ok =
+      Platform.OS === "web"
+        ? window.confirm(
+            `Reset draw for "${selectedGame.title}"? This clears the results so you can spin again.`,
+          )
+        : await new Promise((r) =>
+            Alert.alert(
+              "Reset Draw",
+              `Reset draw for "${selectedGame.title}"?`,
+              [
+                { text: "Cancel", style: "cancel", onPress: () => r(false) },
+                { text: "Reset", style: "destructive", onPress: () => r(true) },
+              ],
+            ),
+          );
 
     if (!ok) return;
 
     try {
       await DrawService.resetGame(selectedGame.id);
-      if (cyclingIntervalRef.current) {
-        clearInterval(cyclingIntervalRef.current);
-        cyclingIntervalRef.current = null;
-      }
+      clearCycling();
       setResults([]);
       setRevealedWinners([]);
       setLastWinnerAnnounced(null);
@@ -369,7 +467,7 @@ export default function AdminDraw() {
       spinValue.setValue(0);
       notify("Draw reset", "Game is now open for a new draw.");
     } catch (e: any) {
-      notify("Reset failed", e?.response?.data?.message ?? "Could not reset draw.");
+      notify("Reset failed", e?.message ?? "Could not reset draw.");
     }
   };
 
@@ -378,7 +476,6 @@ export default function AdminDraw() {
     outputRange: ["0deg", "360deg"],
   });
 
-  // Active wheel numbers: uses dynamically cycling numbers across full 1..200 pool, or initial sample
   const activeWheelNumbers =
     displayedWheelNumbers.length > 0
       ? displayedWheelNumbers
@@ -400,7 +497,6 @@ export default function AdminDraw() {
         />
       ) : (
         <>
-          {/* Game Selector */}
           <View className="mb-4 flex-row flex-wrap gap-2">
             {games.map((g) => (
               <AppButton
@@ -414,20 +510,19 @@ export default function AdminDraw() {
 
           {selectedGame ? (
             <>
-              {/* Stats overview */}
               <View className="mb-4 flex-row gap-3">
                 <StatCard label="Total numbers" value={totalCount} icon="🎱" />
                 <StatCard
-                  label="Confirmed"
+                  label={`Confirmed (Min ${minRequired})`}
                   value={`${confirmedCount} (${pct}%)`}
                   icon="✅"
                 />
               </View>
 
-              {/* Prize Tiers Distribution Banner */}
               <View className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                <Text className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2">
-                  Prize Distribution ({configuredTiers.length} Winners)
+                <Text className="mb-2 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
+                  Prize Pool Split ({configuredTiers.length} Winners ·{" "}
+                  {selectedGame.commissionPercent}% Fee)
                 </Text>
                 <View className="flex-row flex-wrap gap-2">
                   {configuredTiers.map((tier) => (
@@ -447,25 +542,31 @@ export default function AdminDraw() {
                 </View>
               </View>
 
-              {/* Main Circular Wheel Card */}
-              <View className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 items-center">
+              <View className="items-center rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                 <Text className="text-lg font-bold text-slate-900 dark:text-white">
                   {selectedGame.title} · #{selectedGame.id}
                 </Text>
 
-                {/* Dynamic Status / Spin Announcement */}
                 <View className="my-2 min-h-[28px] items-center justify-center">
                   {drawing && currentSpinningTier ? (
-                    <Text className="text-sm font-bold text-amber-500 animate-pulse">
-                      Spinning for {currentSpinningTier.icon} {currentSpinningTier.label} ({currentSpinningTier.pct}%)...
+                    <Text className="text-sm font-bold text-amber-500">
+                      Spinning for {currentSpinningTier.icon}{" "}
+                      {currentSpinningTier.label} ({currentSpinningTier.pct}
+                      %)...
                     </Text>
                   ) : lastWinnerAnnounced && !isComplete ? (
                     <Text className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
-                      🎉 Winner: Number #{lastWinnerAnnounced.number} ({lastWinnerAnnounced.displayName})!
+                      🎉 Winner: Number #{lastWinnerAnnounced.number} (
+                      {lastWinnerAnnounced.displayName})!
                     </Text>
                   ) : isComplete ? (
                     <Text className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
                       🏆 All {displayWinners.length} winners drawn!
+                    </Text>
+                  ) : !meetsMinConfirmed ? (
+                    <Text className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                      Waiting for {minRequired - confirmedCount} more confirmed
+                      ticket(s) before drawing
                     </Text>
                   ) : (
                     <Text className="text-sm text-slate-500 dark:text-slate-400">
@@ -474,40 +575,42 @@ export default function AdminDraw() {
                   )}
                 </View>
 
-                {/* Wheel Stage */}
                 <View style={localStyles.wheelStage}>
-                  {/* Top Pointer */}
                   <View style={localStyles.pointer} />
 
-                  {/* Corner Badges Showing Drawn Winners in Order */}
                   {displayWinners.map((winner, idx) => {
                     const cornerStyle =
                       idx === 0
                         ? localStyles.cornerTopLeft
                         : idx === 1
-                        ? localStyles.cornerTopRight
-                        : idx === 2
-                        ? localStyles.cornerBottomLeft
-                        : localStyles.cornerBottomRight;
+                          ? localStyles.cornerTopRight
+                          : idx === 2
+                            ? localStyles.cornerBottomLeft
+                            : localStyles.cornerBottomRight;
 
                     const tier = configuredTiers[idx];
 
                     return (
-                      <View key={`${winner.number}-${idx}`} style={[localStyles.cornerBadge, cornerStyle]}>
+                      <View
+                        key={`${winner.number}-${idx}`}
+                        style={[localStyles.cornerBadge, cornerStyle]}
+                      >
                         <Text className="text-[10px] font-bold text-amber-400">
                           {tier?.icon ?? "🏆"} #{winner.place}
                         </Text>
                         <Text className="text-base font-extrabold text-white">
                           #{winner.number}
                         </Text>
-                        <Text className="text-[9px] text-slate-300 max-w-[70px]" numberOfLines={1}>
+                        <Text
+                          className="max-w-[70px] text-[9px] text-slate-300"
+                          numberOfLines={1}
+                        >
                           {winner.displayName}
                         </Text>
                       </View>
                     );
                   })}
 
-                  {/* Rotating Circular Wheel */}
                   <View style={localStyles.wheelBase}>
                     <Animated.View
                       style={[
@@ -515,21 +618,46 @@ export default function AdminDraw() {
                         { transform: [{ rotate: spinInterpolate }] },
                       ]}
                     >
-                      {/* Color Quadrants / Slices */}
-                      <View style={[localStyles.quadrant, { backgroundColor: "#dc2626", top: 0, left: 0 }]} />
-                      <View style={[localStyles.quadrant, { backgroundColor: "#2563eb", top: 0, right: 0 }]} />
-                      <View style={[localStyles.quadrant, { backgroundColor: "#16a34a", bottom: 0, right: 0 }]} />
-                      <View style={[localStyles.quadrant, { backgroundColor: "#d97706", bottom: 0, left: 0 }]} />
+                      <View
+                        style={[
+                          localStyles.quadrant,
+                          { backgroundColor: "#dc2626", top: 0, left: 0 },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          localStyles.quadrant,
+                          { backgroundColor: "#2563eb", top: 0, right: 0 },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          localStyles.quadrant,
+                          { backgroundColor: "#16a34a", bottom: 0, right: 0 },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          localStyles.quadrant,
+                          { backgroundColor: "#d97706", bottom: 0, left: 0 },
+                        ]}
+                      />
 
-                      {/* Dynamic Cycling Numbers Placed Around the Circle */}
                       {activeWheelNumbers.map((entry, index) => {
                         const totalSlots = activeWheelNumbers.length || 12;
-                        const angle = (index / totalSlots) * 2 * Math.PI - Math.PI / 2;
-                        const x = WHEEL_RADIUS - 16 + BADGE_OFFSET * Math.cos(angle);
-                        const y = WHEEL_RADIUS - 16 + BADGE_OFFSET * Math.sin(angle);
+                        const angle =
+                          (index / totalSlots) * 2 * Math.PI - Math.PI / 2;
+                        const x =
+                          WHEEL_RADIUS - 16 + BADGE_OFFSET * Math.cos(angle);
+                        const y =
+                          WHEEL_RADIUS - 16 + BADGE_OFFSET * Math.sin(angle);
                         const isWinnerThisTier =
-                          lastWinnerAnnounced && Number(entry.number) === Number(lastWinnerAnnounced.number);
-                        const isDrawn = drawnNumbers.includes(Number(entry.number));
+                          lastWinnerAnnounced &&
+                          Number(entry.number) ===
+                            Number(lastWinnerAnnounced.number);
+                        const isDrawn = drawnNumbers.includes(
+                          Number(entry.number),
+                        );
 
                         return (
                           <View
@@ -538,16 +666,17 @@ export default function AdminDraw() {
                               localStyles.numberNode,
                               { left: x, top: y },
                               isDrawn && localStyles.numberNodeDrawn,
-                              isWinnerThisTier && localStyles.numberNodeWinnerHighlight,
+                              isWinnerThisTier &&
+                                localStyles.numberNodeWinnerHighlight,
                             ]}
                           >
                             <Text
                               className={`text-xs font-black ${
                                 isWinnerThisTier
-                                  ? "text-amber-950 font-extrabold"
+                                  ? "font-extrabold text-amber-950"
                                   : isDrawn
-                                  ? "text-amber-900"
-                                  : "text-slate-900"
+                                    ? "text-amber-900"
+                                    : "text-slate-900"
                               }`}
                             >
                               {entry.number}
@@ -557,36 +686,35 @@ export default function AdminDraw() {
                       })}
                     </Animated.View>
 
-                    {/* Interactive Center SPIN Button */}
                     <TouchableOpacity
                       activeOpacity={0.8}
                       onPress={handleStartDraw}
-                      disabled={drawing || isComplete}
+                      disabled={drawing || isComplete || !meetsMinConfirmed}
                       style={[
                         localStyles.wheelCenter,
-                        (drawing || isComplete) && localStyles.wheelCenterDisabled,
+                        (drawing || isComplete || !meetsMinConfirmed) &&
+                          localStyles.wheelCenterDisabled,
                       ]}
                     >
-                      <Text className="text-[11px] font-black text-white text-center leading-tight">
+                      <Text className="text-center text-[11px] font-black leading-tight text-white">
                         {drawing
                           ? `${currentSpinningTier?.icon ?? "..."}\nSPIN`
                           : isComplete
-                          ? "DONE"
-                          : "START\nSPIN"}
+                            ? "DONE"
+                            : "START\nSPIN"}
                       </Text>
                     </TouchableOpacity>
                   </View>
                 </View>
 
-                {/* Status indicator & Reset Button */}
                 <View className="mt-2 flex-row items-center gap-3">
                   <StatusPill
                     status={
                       isComplete
                         ? "COMPLETED"
-                        : pct >= 50
-                        ? "DRAW_AVAILABLE"
-                        : "MANUAL_DRAW_ALLOWED"
+                        : meetsMinConfirmed
+                          ? "DRAW_AVAILABLE"
+                          : "WAITING_MIN_TICKETS"
                     }
                   />
                   {isComplete && (
@@ -602,14 +730,19 @@ export default function AdminDraw() {
                 </View>
               </View>
 
-              {/* Official Results Presentation */}
               {results.length > 0 ? (
                 <View className="mt-4">
                   <Text className="mb-3 text-xl font-bold text-slate-900 dark:text-white">
-                    Official Draw Winners ({results[0]?.winners?.length ?? 0}/{configuredTiers.length})
+                    Official Draw Results ({results.length})
                   </Text>
                   {results.map((r, index) => (
-                    <DrawResultCard key={r.id ?? index} result={r} />
+                    <DrawResultCard
+                      key={r.id ?? index}
+                      result={r}
+                      onVoid={
+                        r.status === "COMPLETED" ? handleVoidDraw : undefined
+                      }
+                    />
                   ))}
                 </View>
               ) : displayWinners.length > 0 ? (
@@ -628,7 +761,8 @@ export default function AdminDraw() {
                           <Text className="text-xl">{tier?.icon ?? "🏆"}</Text>
                           <View>
                             <Text className="text-sm font-bold text-slate-900 dark:text-white">
-                              {tier?.label ?? `#${w.place}`} · Number #{w.number}
+                              {tier?.label ?? `#${w.place}`} · Number #
+                              {w.number}
                             </Text>
                             <Text className="text-xs text-slate-500 dark:text-slate-400">
                               {w.displayName}

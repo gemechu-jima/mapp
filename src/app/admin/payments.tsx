@@ -24,8 +24,30 @@ import {
   View,
 } from "react-native";
 
+function formatCoveredTickets(p: PaymentProof & Record<string, any>): string {
+  if (Array.isArray(p.numberIds) && p.numberIds.length > 0) {
+    return p.numberIds.map((id) => `#${id}`).join(", ");
+  }
+  if (p.number?.number != null) {
+    return `#${p.number.number}`;
+  }
+  if (p.numberId != null) {
+    return `#${p.numberId}`;
+  }
+  return "—";
+}
+
+function formatPlayerName(p: PaymentProof & Record<string, any>): string {
+  if (p.user) {
+    const full = `${p.user.firstName ?? ""} ${p.user.lastName ?? ""}`.trim();
+    if (full) return full;
+    if (p.user.phoneNumber) return p.user.phoneNumber;
+  }
+  return p.playerName || `Player #${p.userId ?? p.id}`;
+}
+
 export default function AdminPayments() {
-  const [data, setData] = useState<any[]>([]);
+  const [data, setData] = useState<PaymentProof[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
@@ -33,7 +55,9 @@ export default function AdminPayments() {
 
   // Reject / Report reason modal state
   const [reason, setReason] = useState("");
-  const [reportingProof, setReportingProof] = useState<any | null>(null);
+  const [reportingProof, setReportingProof] = useState<PaymentProof | null>(
+    null,
+  );
 
   // Full-screen receipt preview modal
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -50,10 +74,12 @@ export default function AdminPayments() {
     }
     try {
       const r: any = await PaymentService.getAll();
-      setData(Array.isArray(r) ? r : r?.proofs ?? r?.data ?? []);
+      setData(Array.isArray(r) ? r : (r?.proofs ?? r?.data ?? []));
     } catch (e: any) {
       if (!silent) {
-        setError(e?.response?.data?.message || e.message || "Failed to load payments.");
+        setError(
+          e?.response?.data?.message || e.message || "Failed to load payments.",
+        );
       }
     } finally {
       if (!silent) setLoading(false);
@@ -68,13 +94,19 @@ export default function AdminPayments() {
     }, [loadPayments]),
   );
 
-  const { query, setQuery, filteredItems: filtered } = useSearch(data, (p) => [
+  const {
+    query,
+    setQuery,
+    filteredItems: filtered,
+  } = useSearch(data, (p) => [
     p.transactionReference,
     p.provider,
     p.status,
-    p.user?.name,
+    p.game?.title,
     p.user?.firstName,
-    p.playerName,
+    p.user?.lastName,
+    p.user?.phoneNumber,
+    formatCoveredTickets(p),
     String(p.id),
   ]);
 
@@ -87,10 +119,7 @@ export default function AdminPayments() {
     [filtered],
   );
   const pendingCount = useMemo(
-    () =>
-      filtered.filter(
-        (p) => p.status === "SUBMITTED" || p.status === "UNDER_REVIEW",
-      ).length,
+    () => filtered.filter((p) => p.status === "UNDER_REVIEW").length,
     [filtered],
   );
 
@@ -101,9 +130,12 @@ export default function AdminPayments() {
       setData((prev) =>
         prev.map((p) => (p.id === id ? { ...p, status: "VERIFIED" } : p)),
       );
-      notify("Payment verified", "The reservation has been confirmed.");
+      notify("Payment verified", "All covered numbers have been confirmed.");
     } catch (e: any) {
-      notify("Verify failed", e?.response?.data?.message || e.message);
+      notify(
+        "Verify failed",
+        e?.message || e?.response?.data?.message || "Verify failed.",
+      );
     } finally {
       setBusyId(null);
     }
@@ -117,26 +149,36 @@ export default function AdminPayments() {
     }
 
     const target = reportingProof;
+    const trimmedReason = reason.trim();
+
     try {
       setBusyId(target.id);
       if (target.status === "VERIFIED") {
         await PaymentService.reportMistake(target.id, {
-          reason: reason.trim(),
+          reason: trimmedReason,
         });
         notify("Report submitted", "The mistake report has been recorded.");
       } else {
-        await PaymentService.reject(target.id, { note: reason.trim() });
+        await PaymentService.reject(target.id, { note: trimmedReason });
         setData((prev) =>
           prev.map((p) =>
-            p.id === target.id ? { ...p, status: "REJECTED" } : p,
+            p.id === target.id
+              ? { ...p, status: "REJECTED", reviewNote: trimmedReason }
+              : p,
           ),
         );
-        notify("Payment rejected", "The reservation has been released.");
+        notify(
+          "Payment rejected",
+          "Covered numbers have been released back to available.",
+        );
       }
       setReportingProof(null);
       setReason("");
     } catch (e: any) {
-      notify("Action failed", e?.response?.data?.message || e.message);
+      notify(
+        "Action failed",
+        e?.message || e?.response?.data?.message || "Action failed.",
+      );
     } finally {
       setBusyId(null);
     }
@@ -154,7 +196,7 @@ export default function AdminPayments() {
   return (
     <Screen
       title="Payments"
-      subtitle="Verify player payment proofs and confirm reservations"
+      subtitle="Verify player payment proofs and confirm tickets"
     >
       {/* Top Action Bar: Table/Card View Switcher + Refresh */}
       <View className="mb-4 flex-row items-center justify-end gap-2">
@@ -188,7 +230,7 @@ export default function AdminPayments() {
         </Pressable>
       </View>
 
-      {/* Summary Stat Cards (matches Web AdminPaymentsView) */}
+      {/* Summary Stat Cards */}
       <View className="mb-4 flex-row gap-3">
         <View className="flex-1">
           <StatCard
@@ -212,7 +254,7 @@ export default function AdminPayments() {
         </View>
         <View className="flex-1">
           <StatCard
-            label="Pending"
+            label="Under Review"
             value={pendingCount}
             icon={<Ionicons name="time-outline" size={18} color="#D97706" />}
           />
@@ -230,7 +272,7 @@ export default function AdminPayments() {
       <Search
         value={query}
         onChangeText={setQuery}
-        placeholder="Search by reference, provider, player, or status…"
+        placeholder="Search by reference, provider, player, ticket, or status…"
         resultCount={filtered.length}
       />
 
@@ -241,15 +283,11 @@ export default function AdminPayments() {
         />
       ) : viewMode === "cards" ? (
         /* CARD VIEW */
-        filtered.map((p: PaymentProof | any) => {
-          const isPending =
-            p.status === "SUBMITTED" || p.status === "UNDER_REVIEW";
-          const proofImg = p.proofUrl || p.screenshotUrl || null;
-          const playerName =
-            p.user?.name ||
-            p.user?.firstName ||
-            p.playerName ||
-            `Player #${p.userId ?? p.id}`;
+        filtered.map((p) => {
+          const isUnderReview = p.status === "UNDER_REVIEW";
+          const proofImg = p.proofUrl || null;
+          const playerName = formatPlayerName(p);
+          const ticketsLabel = formatCoveredTickets(p);
 
           return (
             <View
@@ -264,6 +302,10 @@ export default function AdminPayments() {
                   <Text className="mt-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
                     {playerName} · {p.amount || 0} ETB
                   </Text>
+                  <Text className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    {p.game?.title ? `${p.game.title} · ` : ""}Tickets:{" "}
+                    {ticketsLabel}
+                  </Text>
                   {p.transactionReference ? (
                     <Text className="mt-1 font-mono text-xs text-slate-500 dark:text-slate-400">
                       Ref: {p.transactionReference}
@@ -272,6 +314,14 @@ export default function AdminPayments() {
                 </View>
                 <StatusPill status={p.status} />
               </View>
+
+              {p.status === "REJECTED" && p.reviewNote ? (
+                <View className="mb-3 rounded-xl bg-rose-50 px-3 py-2 dark:bg-rose-950/50">
+                  <Text className="text-xs text-rose-700 dark:text-rose-300">
+                    Rejected: {p.reviewNote}
+                  </Text>
+                </View>
+              ) : null}
 
               {proofImg ? (
                 <Pressable
@@ -286,7 +336,7 @@ export default function AdminPayments() {
                 </Pressable>
               ) : null}
 
-              {isPending ? (
+              {isUnderReview ? (
                 <View className="flex-row gap-2">
                   <View className="flex-1">
                     <AppButton
@@ -322,22 +372,25 @@ export default function AdminPayments() {
           );
         })
       ) : (
-        /* TABLE VIEW (matches Web AdminPaymentsView table columns) */
+        /* TABLE VIEW */
         <View className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
           <ScrollView horizontal showsHorizontalScrollIndicator>
-            <View className="min-w-[780px]">
+            <View className="min-w-[880px]">
               {/* Table Header */}
               <View className="flex-row border-b border-slate-200 bg-slate-100 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/80">
                 <Text className="w-44 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
                   Reference
                 </Text>
                 <Text className="w-28 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                  Tickets
+                </Text>
+                <Text className="w-24 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
                   Provider
                 </Text>
-                <Text className="w-28 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                <Text className="w-24 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
                   Amount
                 </Text>
-                <Text className="w-28 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                <Text className="w-24 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
                   Proof
                 </Text>
                 <Text className="w-32 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
@@ -349,15 +402,11 @@ export default function AdminPayments() {
               </View>
 
               {/* Table Rows */}
-              {filtered.map((p: any) => {
-                const proofImg = p.proofUrl || p.screenshotUrl || null;
-                const isPending =
-                  p.status === "SUBMITTED" || p.status === "UNDER_REVIEW";
-                const playerName =
-                  p.user?.name ||
-                  p.user?.firstName ||
-                  p.playerName ||
-                  "Player";
+              {filtered.map((p) => {
+                const proofImg = p.proofUrl || null;
+                const isUnderReview = p.status === "UNDER_REVIEW";
+                const playerName = formatPlayerName(p);
+                const ticketsLabel = formatCoveredTickets(p);
 
                 return (
                   <View
@@ -380,18 +429,28 @@ export default function AdminPayments() {
                       </Text>
                     </View>
 
+                    {/* Covered Tickets */}
+                    <View className="w-28 pr-2">
+                      <Text
+                        numberOfLines={2}
+                        className="text-xs font-semibold text-slate-700 dark:text-slate-300"
+                      >
+                        {ticketsLabel}
+                      </Text>
+                    </View>
+
                     {/* Provider */}
-                    <Text className="w-28 text-sm text-slate-700 dark:text-slate-300">
+                    <Text className="w-24 text-sm text-slate-700 dark:text-slate-300">
                       {p.provider || "—"}
                     </Text>
 
                     {/* Amount */}
-                    <Text className="w-28 font-semibold text-slate-800 dark:text-white">
+                    <Text className="w-24 font-semibold text-slate-800 dark:text-white">
                       {p.amount || 0} ETB
                     </Text>
 
                     {/* Proof Thumbnail + View */}
-                    <View className="w-28">
+                    <View className="w-24">
                       {proofImg ? (
                         <Pressable
                           onPress={() => setPreviewUrl(proofImg)}
@@ -418,7 +477,7 @@ export default function AdminPayments() {
 
                     {/* Actions */}
                     <View className="w-36 flex-row items-center gap-2">
-                      {isPending ? (
+                      {isUnderReview ? (
                         <>
                           <Pressable
                             disabled={busyId === p.id}
@@ -485,7 +544,8 @@ export default function AdminPayments() {
             </Text>
             <Text className="mb-3 text-xs text-slate-500">
               #{reportingProof?.id} · {reportingProof?.provider} ·{" "}
-              {reportingProof?.amount} ETB
+              {reportingProof?.amount} ETB · Tickets:{" "}
+              {reportingProof ? formatCoveredTickets(reportingProof) : ""}
             </Text>
 
             <TextInput

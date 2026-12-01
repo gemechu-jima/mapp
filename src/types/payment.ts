@@ -1,28 +1,57 @@
-export type PaymentProvider = 'CBE' | 'TELEBIRR' | 'AWASH' | 'ABSINA' | 'OTHER';
-export type PaymentStatus = 'SUBMITTED' | 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'REFUND_PENDING' | 'REFUNDED';
+export type PaymentProvider =
+  | "CBE"
+  | "TELEBIRR"
+  | "CBE_BIRR"
+  | "AWASH"
+  | "DASHEN"
+  | "OTHER";
+
+export type PaymentStatus = "UNDER_REVIEW" | "VERIFIED" | "REJECTED";
+
 export interface PaymentProof {
   id: number;
-  reservationId: number;
-  numberId?: number;
+  numberId?: number | null;
+  numberIds?: number[];
   userId: number;
   gameId: number;
-  amount: number;
+  amount: number | string;
   provider: PaymentProvider | string;
-  transactionReference: string | null;
-  proofUrl?: string | null;
+  transactionReference: string;
+  proofUrl: string;
   status: PaymentStatus;
-  submittedAt?: string;
-  createdAt?: string;
-  reviewedAt?: string | null;
-  reviewedBy?: number | null;
   reviewNote?: string | null;
+  reviewedBy?: number | null;
+  reviewedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  user?: {
+    id: number;
+    firstName?: string;
+    lastName?: string;
+    phoneNumber?: string;
+  } | null;
+  game?: {
+    id: number;
+    title: string;
+    numberPrice?: number | string;
+  } | null;
+  number?: {
+    id: number;
+    number: number;
+    status: string;
+  } | null;
 }
+
 export interface SubmitPaymentProofDto {
-  reservationId?: number;
   numberId?: number;
+  numberIds?: number[];
   provider: PaymentProvider | string;
   transactionReference: string;
   proofUrl?: string;
   proof?: { uri: string; name: string; type: string } | File;
 }
-export interface PaymentReviewDto { note?: string; }
+
+export interface PaymentReviewDto {
+  note?: string;
+  reason?: string;
+}

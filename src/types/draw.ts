@@ -1,33 +1,51 @@
+export type DrawStatus = 'COMPLETED' | 'VOID';
+
+export interface DrawWinner {
+  place: number;
+  tierName: string;
+  pct: number;
+  numberId: number;
+  number: number;
+  userId: number | null;
+  displayName: string;
+  prizeAmount: number;
+}
+
 export interface DrawResponse {
   id: number;
-
   gameId: number;
-  numberId: number;
-  userId: number;
-
-  number: number;
-  drawOrder: number;
-  drawnBy: number;
-
+  gameTitle?: string;
+  gameTotalNumbers?: number | null;
+  numberPrice?: number | string | null;
+  status: DrawStatus;
+  winners: DrawWinner[];
+  confirmedCount: number;
+  totalSales: number;
+  commissionAmount: number;
+  prizePool: number;
+  seedHash: string;
+  seedRevealed: string;
+  drawnBy?: number;
+  voidReason?: string | null;
+  voidedBy?: number | null;
+  voidedAt?: string | null;
   createdAt: string;
-  updatedAt: string;
-}
- export interface CreateDrawDto {
-  gameId: number;
-  numberId: number;
-  userId: number;
-  number: number;
-  drawnBy: number;
+  updatedAt?: string;
 }
 
+export interface VoidDrawDto {
+  reason?: string;
+}
 
 export interface ConfirmedReservation {
   id: number;
+  numberId?: number;
+  number?: number;
   userId: number;
   gameId: number;
-  numberId: number;
-  // status: ReservationStatus;
-  expiresAt: string;
+  reservedAt?: string | null;
+  confirmedAt?: string | null;
+  expiresAt?: string | null;
   createdAt: string;
   updatedAt: string;
   user?: {

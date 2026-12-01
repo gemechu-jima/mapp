@@ -3,17 +3,14 @@ import { Alert, Modal, Platform, Pressable, View } from "react-native";
 import Screen from "@/components/ui/Screen";
 import FeatureNotice from "@/features/shared/FeatureNotice";
 import GameAdminForm from "@/features/games/GameAdminForm";
+import GameEditModal from "@/features/games/GameEditModal";
 import AppButton from "@/components/ui/AppButton";
 import StatusPill from "@/components/ui/StatusPill";
 import Search, { useSearch } from "@/features/shared/Search";
-import {
-  TranslatedText as Text,
-  TranslatedTextInput as TextInput,
-} from "@/components/common/TranslatedText";
+import { TranslatedText as Text } from "@/components/common/TranslatedText";
 import { GameService } from "@/services/game.service";
 import { GameStatus, type Game } from "@/types/game";
 
-// Only valid backend status values (no DRAFT — it doesn't exist in GameStatus enum)
 const STATUS_OPTIONS: { value: GameStatus; label: string; desc: string }[] = [
   {
     value: GameStatus.PENDING,
@@ -47,23 +44,20 @@ export default function AdminGames() {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(false);
 
-  // Quick Status Modal state (opens on card tap)
   const [statusGame, setStatusGame] = useState<Game | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
-  // Three-dot menu & Edit Modal state
   const [menuGameId, setMenuGameId] = useState<number | string | null>(null);
   const [editingGame, setEditingGame] = useState<Game | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [editPrice, setEditPrice] = useState("");
-  const [editMinutes, setEditMinutes] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
-const { query, setQuery, filteredItems } = useSearch(games, (g) => [
-  g.title,
-  g.id,
-  g.status,
-  g.numberPrice,
-]);
+
+  const { query, setQuery, filteredItems } = useSearch(games, (g) => [
+    g.title,
+    g.id,
+    g.status,
+    g.numberPrice,
+  ]);
+
   const notify = (title: string, msg: string) =>
     Platform.OS === "web"
       ? window.alert(`${title}\n${msg}`)
@@ -81,7 +75,6 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
     loadGames();
   }, []);
 
-  // Create game handler passed to GameAdminForm
   const save = async (payload: any) => {
     try {
       const created = await GameService.create(payload);
@@ -91,12 +84,11 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
     } catch (e: any) {
       notify(
         "Create failed",
-        e?.response?.data?.message ?? "Could not create game.",
+        e?.response?.data?.message ?? e?.message ?? "Could not create game.",
       );
     }
   };
 
-  // Select new status from the Status Modal — uses dedicated status-transition endpoints
   const handleSelectStatus = async (newStatus: GameStatus) => {
     if (!statusGame || updatingStatus) return;
     if (statusGame.status === newStatus) {
@@ -106,13 +98,11 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
 
     try {
       setUpdatingStatus(true);
-      // GameService.updateStatus routes to the correct PATCH /:id/active|close|cancel|pending|drawing
       const updated = await GameService.updateStatus(statusGame.id, newStatus);
-
       setGames((prev) =>
         prev.map((g) =>
           g.id === statusGame.id
-            ? { ...g, status: updated?.status ?? newStatus }
+            ? { ...g, ...updated, status: updated?.status ?? newStatus }
             : g,
         ),
       );
@@ -120,69 +110,34 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
     } catch (e: any) {
       notify(
         "Status update failed",
-        e?.response?.data?.message ?? "Could not update game status.",
+        e?.response?.data?.message ??
+          e?.message ??
+          "Could not update game status.",
       );
     } finally {
       setUpdatingStatus(false);
     }
   };
 
-  // Open edit modal pre-filled with selected game
-  const openEditModal = (game: Game) => {
+  const handleCloseSales = async (game: Game) => {
     setMenuGameId(null);
-    setEditingGame(game);
-    setEditTitle(game.title ?? "");
-    setEditPrice(String(game.numberPrice ?? ""));
-    setEditMinutes(String(game.reservationMinutes ?? 5));
-  };
-
-  // Save edited game fields (title, price, expiry) via PATCH /:id
-  const handleUpdateGame = async () => {
-    if (!editingGame) return;
-    if (!editTitle.trim()) {
-      notify("Validation", "Game title is required.");
-      return;
-    }
-
-    const parsedPrice = Number(editPrice);
-    const parsedMinutes = Number(editMinutes);
-
-    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
-      notify("Validation", "Ticket price must be greater than 0.");
-      return;
-    }
-
-    if (!Number.isFinite(parsedMinutes) || parsedMinutes < 1) {
-      notify("Validation", "Reservation expiry must be at least 1 minute.");
-      return;
-    }
-
     try {
-      setSavingEdit(true);
-      // updateFull sends PATCH /:id for field updates (title, price, minutes)
-      // Status changes are handled separately via dedicated routes
-      const updated = await GameService.updateFull(editingGame.id, {
-        title: editTitle.trim(),
-        numberPrice: parsedPrice,
-        reservationMinutes: Math.round(parsedMinutes),
-      });
-
+      const updated = await GameService.closeSales(game.id);
       setGames((prev) =>
-        prev.map((g) => (g.id === editingGame.id ? { ...g, ...updated } : g)),
+        prev.map((g) => (g.id === game.id ? { ...g, ...updated } : g)),
       );
-      setEditingGame(null);
-      notify("Updated", "Game updated successfully.");
+      notify(
+        "Sales closed",
+        `Ticket sales are now closed for "${game.title}".`,
+      );
     } catch (e: any) {
       notify(
-        "Update failed",
-        e?.response?.data?.message ?? "Could not update game.",
+        "Action failed",
+        e?.response?.data?.message ?? e?.message ?? "Could not close sales.",
       );
-    } finally {
-      setSavingEdit(false);
     }
   };
 
-  // Delete game with confirmation
   const handleDeleteGame = async (game: Game) => {
     setMenuGameId(null);
 
@@ -194,7 +149,7 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
       } catch (e: any) {
         notify(
           "Delete failed",
-          e?.response?.data?.message ?? "Could not delete game.",
+          e?.response?.data?.message ?? e?.message ?? "Could not delete game.",
         );
       }
     };
@@ -220,15 +175,14 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
       title="Manage games"
       subtitle="Tap a game to change its status, or tap ⋮ to edit or delete."
     >
-        <Search
+      <Search
         value={query}
         onChangeText={setQuery}
         placeholder="Search games by title, ID, or status…"
         resultCount={filteredItems.length}
       />
-      {/* Header Action Button */}
-      <View className="mb-4 w-32 ">
 
+      <View className="mb-4 w-36">
         <AppButton
           title={form ? "Close form" : "Create game"}
           onPress={() => setForm((v) => !v)}
@@ -241,7 +195,6 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
         </View>
       ) : null}
 
-      {/* Game List */}
       {loading ? (
         <FeatureNotice
           title="Loading games…"
@@ -261,13 +214,14 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
         <View className="gap-3">
           {filteredItems.map((g) => {
             const isMenuOpen = menuGameId === g.id;
+            const isSalesClosed = Boolean(g.salesClosedAt);
+
             return (
               <View
                 key={g.id}
                 className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
               >
                 <View className="flex-row items-start justify-between gap-3">
-                  {/* Tapping the card opens the Status Selection Modal */}
                   <Pressable
                     onPress={() => {
                       setMenuGameId(null);
@@ -280,14 +234,29 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
                         {g.title}
                       </Text>
                       <StatusPill status={g.status} />
+                      {isSalesClosed && g.status === GameStatus.ACTIVE ? (
+                        <View className="rounded-full bg-amber-100 px-2 py-0.5">
+                          <Text className="text-[10px] font-bold text-amber-800">
+                            SALES CLOSED
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
+
                     <Text className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      #{g.id} · {g.totalNumbers} numbers · {g.numberPrice}{" "}
-                      ETB/ticket · {g.reservationMinutes ?? 5}m expiry
+                      #{g.id} · {g.totalNumbers} nums · {g.numberPrice} ETB ·{" "}
+                      {g.reservationMinutes}m hold
+                    </Text>
+
+                    <Text className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+                      Fee {g.commissionPercent}% · Min {g.minConfirmedToDraw} to
+                      draw · Max {g.maxNumbersPerPlayer}/player
+                      {g.drawAt
+                        ? ` · Draw ${new Date(g.drawAt).toLocaleDateString()}`
+                        : ""}
                     </Text>
                   </Pressable>
 
-                  {/* Three-Dot Action Button (Edit / Delete) */}
                   <Pressable
                     onPress={() => setMenuGameId(isMenuOpen ? null : g.id)}
                     hitSlop={10}
@@ -299,24 +268,37 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
                   </Pressable>
                 </View>
 
-                {/* Expanded Three-Dot Menu Actions */}
                 {isMenuOpen ? (
-                  <View className="mt-3 flex-row gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <View className="mt-3 flex-row flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                     <Pressable
-                      onPress={() => openEditModal(g)}
+                      onPress={() => {
+                        setMenuGameId(null);
+                        setEditingGame(g);
+                      }}
                       className="flex-1 items-center rounded-xl bg-blue-50 py-2 active:bg-blue-100 dark:bg-blue-950/60"
                     >
                       <Text className="text-xs font-bold text-blue-700 dark:text-blue-300">
-                        ✏️ Edit game
+                        ✏️ Edit
                       </Text>
                     </Pressable>
+
+                    {g.status === GameStatus.ACTIVE && !isSalesClosed ? (
+                      <Pressable
+                        onPress={() => handleCloseSales(g)}
+                        className="flex-1 items-center rounded-xl bg-amber-50 py-2 active:bg-amber-100 dark:bg-amber-950/60"
+                      >
+                        <Text className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                          🔒 Close sales
+                        </Text>
+                      </Pressable>
+                    ) : null}
 
                     <Pressable
                       onPress={() => handleDeleteGame(g)}
                       className="flex-1 items-center rounded-xl bg-rose-50 py-2 active:bg-rose-100 dark:bg-rose-950/60"
                     >
                       <Text className="text-xs font-bold text-rose-700 dark:text-rose-300">
-                        🗑️ Delete game
+                        🗑️ Delete
                       </Text>
                     </Pressable>
                   </View>
@@ -327,7 +309,7 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
         </View>
       )}
 
-      {/* Status Selection Modal (Opens on Card Click) */}
+      {/* Status Selection Modal */}
       <Modal
         visible={Boolean(statusGame)}
         transparent
@@ -387,81 +369,32 @@ const { query, setQuery, filteredItems } = useSearch(games, (g) => [
         </Pressable>
       </Modal>
 
-      {/* Edit Game Modal (Opens from Three-Dot Menu) */}
-      <Modal
-        visible={Boolean(editingGame)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => !savingEdit && setEditingGame(null)}
-      >
-        <View className="flex-1 items-center justify-center bg-black/60 px-4">
-          <View className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <Text className="mb-1 text-lg font-bold text-slate-900 dark:text-white">
-              Edit game
-            </Text>
-            <Text className="mb-4 text-xs text-slate-500 dark:text-slate-400">
-              Update title, ticket price, or reservation expiry.
-            </Text>
-
-            <Text className="mb-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Game title
-            </Text>
-            <TextInput
-              value={editTitle}
-              onChangeText={setEditTitle}
-              className="mb-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-            />
-
-            <View className="mb-4 flex-row gap-3">
-              <View className="flex-1">
-                <Text className="mb-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Ticket price (ETB)
-                </Text>
-                <TextInput
-                  value={editPrice}
-                  onChangeText={setEditPrice}
-                  keyboardType="numeric"
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                />
-              </View>
-
-              <View className="flex-1">
-                <Text className="mb-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Expiry (minutes)
-                </Text>
-                <TextInput
-                  value={editMinutes}
-                  onChangeText={setEditMinutes}
-                  keyboardType="number-pad"
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                />
-              </View>
-            </View>
-
-            <Text className="mb-2 text-xs text-slate-500 dark:text-slate-400">
-              To change game status, close this modal and tap the game card.
-            </Text>
-
-            <View className="flex-row gap-2">
-              <View className="flex-1">
-                <AppButton
-                  title="Cancel"
-                  variant="secondary"
-                  onPress={() => setEditingGame(null)}
-                  disabled={savingEdit}
-                />
-              </View>
-              <View className="flex-1">
-                <AppButton
-                  title={savingEdit ? "Saving…" : "Save changes"}
-                  onPress={handleUpdateGame}
-                  disabled={savingEdit}
-                />
-              </View>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* Full Edit Game Modal */}
+      <GameEditModal
+        game={editingGame}
+        saving={savingEdit}
+        onClose={() => setEditingGame(null)}
+        onSave={async (gameId, payload) => {
+          try {
+            setSavingEdit(true);
+            const updated = await GameService.update(gameId, payload);
+            setGames((prev) =>
+              prev.map((g) => (g.id === gameId ? { ...g, ...updated } : g)),
+            );
+            setEditingGame(null);
+            notify("Updated", "Game updated successfully.");
+          } catch (e: any) {
+            notify(
+              "Update failed",
+              e?.response?.data?.message ??
+                e?.message ??
+                "Could not update game.",
+            );
+          } finally {
+            setSavingEdit(false);
+          }
+        }}
+      />
     </Screen>
   );
 }
