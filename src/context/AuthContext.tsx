@@ -7,9 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { setAuthToken } from '@/services/api';
-
+import {api,  setAuthToken } from '@/services/api';
+import {authStorage} from "@/services/auth.service"
 export type UserRole = 'PLAYER' | 'ADMIN';
 
 export type AuthUser = {
@@ -29,7 +28,7 @@ type AuthContextType = {
   hasRole: (role: UserRole) => boolean;
 };
 
-const AUTH_KEY = 'bingo_auth';
+const TOKEN_KEY = 'Lucky_token';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -43,36 +42,55 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [isLoading, setIsLoading] = useState(true);
 
   // Restore session on startup
-  useEffect(() => {
-    AsyncStorage.getItem(AUTH_KEY)
-      .then((raw: string | null) => {
-        if (raw) {
-          const saved = JSON.parse(raw) as { user: AuthUser; token: string };
-          setUser(saved.user);
-          setToken(saved.token);
-          setAuthToken(saved.token);
-        }
-      })
-      .catch(() => {})
-      .finally(() => setIsLoading(false));
-  }, []);
+useEffect(() => {
+  let cancelled = false;
 
-  const login = useCallback((authenticatedUser: AuthUser, accessToken: string) => {
-    setUser(authenticatedUser);
-    setToken(accessToken);
-    setAuthToken(accessToken);
-    AsyncStorage.setItem(
-      AUTH_KEY,
-      JSON.stringify({ user: authenticatedUser, token: accessToken }),
-    ).catch(() => {});
-  }, []);
+  (async () => {
+    try {
+      const saved = await authStorage.get(TOKEN_KEY);
+      if (!saved) return;
 
-  const logout = useCallback(() => {
-    setUser(null);
-    setToken(null);
-    setAuthToken(null);
-    AsyncStorage.removeItem(AUTH_KEY).catch(() => {});
-  }, []);
+      setAuthToken(saved);
+      const { data } = await api.get('/users/me');
+      const u = data.user ?? data;
+      if (cancelled) return;
+
+      setUser({
+        id: String(u.id),
+        name: u.name ?? `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim(),
+        phone: u.phone ?? u.phoneNumber,
+        role: u.role,
+      });
+      setToken(saved);
+    } catch (e: any) {
+      const status = e?.response?.status;
+      if (status === 401 || status === 403) {
+        // token expired or user blocked
+        await authStorage.remove(TOKEN_KEY);
+        setAuthToken(null);
+      }
+      // network error: stay logged out this time, the token is kept for the next start
+    } finally {
+      if (!cancelled) setIsLoading(false);
+    }
+  })();
+
+  return () => { cancelled = true; };
+}, []);
+
+const login = useCallback((authenticatedUser: AuthUser, accessToken: string) => {
+  setUser(authenticatedUser);
+  setToken(accessToken);
+  setAuthToken(accessToken);
+  authStorage.set(TOKEN_KEY, accessToken).catch(() => {});
+}, []);
+
+const logout = useCallback(() => {
+  setUser(null);
+  setToken(null);
+  setAuthToken(null);
+  authStorage.remove(TOKEN_KEY).catch(() => {});
+}, []);
 
   const hasRole = useCallback((role: UserRole) => user?.role === role, [user]);
 

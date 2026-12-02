@@ -70,7 +70,7 @@ export default function LoginScreen() {
       login(response.user, response.token);
 
       if (response.user.role === "ADMIN") {
-        router.replace("/admin/dashboard");
+        router.replace("/admin/AdminDashboard");
       } else {
         router.replace("/(player)/dashboard");
       }

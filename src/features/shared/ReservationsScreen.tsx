@@ -14,15 +14,16 @@ import { ReservationService } from "@/services/reservation.service";
 import { useAuth } from "@/context/AuthContext";
 import { TranslatedText as Text } from "@/components/common/TranslatedText";
 
-type ReservationStatus = "PENDING" | "CONFIRMED" | "CANCELLED" | "EXPIRED";
-
 type NormalizedReservation = {
   id: number;
+  numberId: number;
   gameId: number;
   game: string;
   number: number;
-  status: ReservationStatus | string;
-  expiresAt?: string;
+  numberPrice: number;
+  status: string; // 'RESERVED' | 'CONFIRMED' | 'AVAILABLE'
+  displayStatus: string; // 'RESERVED' | 'UNDER_REVIEW' | 'CONFIRMED'
+  expiresAt: string | null;
   createdAt?: string;
   displayName: string;
   userId: number;
@@ -32,24 +33,40 @@ export type SharedReservationsProps = {
   mode?: "player" | "admin";
 };
 
-const STATUS_FILTERS = ["ALL", "PENDING", "CONFIRMED", "EXPIRED", "CANCELLED"];
+const STATUS_FILTERS = [
+  "ALL",
+  "RESERVED",
+  "UNDER_REVIEW",
+  "CONFIRMED",
+] as const;
 
 function normalizeReservation(r: any): NormalizedReservation {
   const fullName = r.user
     ? `${r.user.firstName ?? ""} ${r.user.lastName ?? ""}`.trim()
     : "";
 
+  const rawStatus = String(r.status || "RESERVED").toUpperCase();
+  const expiresAt = r.expiresAt ?? null;
+  const isUnderReview = rawStatus === "RESERVED" && expiresAt === null;
+
   return {
-    id: r.id,
-    gameId: r.gameId,
+    id: Number(r.id),
+    numberId: Number(r.numberId ?? r.id),
+    gameId: Number(r.gameId),
     game: r.gameTitle || r.game?.title || `Game #${r.gameId}`,
-    number: r.number?.number ?? r.numberId,
-    status: r.status,
-    expiresAt: r.expiresAt,
+    number: Number(r.number?.number ?? r.number ?? r.numberId ?? r.id),
+    numberPrice: Number(r.game?.numberPrice ?? r.numberPrice ?? 0),
+    status: rawStatus,
+    displayStatus: isUnderReview ? "UNDER_REVIEW" : rawStatus,
+    expiresAt,
     createdAt: r.createdAt,
     displayName:
-      r.user?.displayName || r.user?.name || fullName || `User #${r.userId}`,
-    userId: r.userId,
+      r.user?.displayName ||
+      r.user?.name ||
+      fullName ||
+      r.user?.phoneNumber ||
+      `User #${r.userId}`,
+    userId: Number(r.userId),
   };
 }
 
@@ -62,7 +79,7 @@ export default function ReservationsScreen({
 
   const [items, setItems] = useState<NormalizedReservation[]>([]);
   const [view, setView] = useState<"MINE" | "ALL">(isAdmin ? "ALL" : "MINE");
-  const [filter, setFilter] = useState("ALL");
+  const [filter, setFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
 
   const loadReservations = useCallback(async () => {
@@ -79,7 +96,12 @@ export default function ReservationsScreen({
           ? response.data
           : [];
 
-      setItems(list.map(normalizeReservation));
+      // Keep active RESERVED and CONFIRMED slots (ignore released AVAILABLE rows)
+      const normalized = list
+        .map(normalizeReservation)
+        .filter((item: NormalizedReservation) => item.status !== "AVAILABLE");
+
+      setItems(normalized);
     } catch {
       setItems([]);
     } finally {
@@ -100,16 +122,20 @@ export default function ReservationsScreen({
     r.number,
     r.game,
     r.displayName,
-    r.status,
+    r.displayStatus,
   ]);
 
   const filtered = useMemo(() => {
     const base = isAdmin ? searchedItems : items;
-    return base.filter(
-      (x) =>
-        (isAdmin || view === "ALL" || x.userId === Number(user?.id)) &&
-        (filter === "ALL" || x.status === filter),
-    );
+    return base.filter((x) => {
+      const ownerMatch =
+        isAdmin || view === "ALL" || x.userId === Number(user?.id);
+      const statusMatch =
+        filter === "ALL" ||
+        x.displayStatus === filter ||
+        (filter === "RESERVED" && x.status === "RESERVED");
+      return ownerMatch && statusMatch;
+    });
   }, [isAdmin, searchedItems, items, view, user?.id, filter]);
 
   const notify = (title: string, msg: string) =>
@@ -121,50 +147,68 @@ export default function ReservationsScreen({
     const apply = async () => {
       try {
         await ReservationService.cancel(itemId);
-        setItems((old) =>
-          old.map((r) =>
-            r.id === itemId && r.status === "PENDING"
-              ? { ...r, status: "CANCELLED" }
-              : r,
-          ),
-        );
+        setItems((old) => old.filter((r) => r.id !== itemId));
         notify("Reservation cancelled", "The number has been released.");
       } catch (e: any) {
         notify(
           "Cancel failed",
-          e?.response?.data?.message ?? "Could not cancel the reservation.",
+          e?.message ??
+            e?.response?.data?.message ??
+            "Could not cancel the reservation.",
         );
       }
     };
 
     if (Platform.OS === "web") {
-      if (window.confirm("Cancel this pending reservation?")) await apply();
+      if (window.confirm("Cancel this reserved number?")) await apply();
     } else {
-      Alert.alert("Cancel reservation", "Cancel this pending reservation?", [
+      Alert.alert("Cancel reservation", "Cancel this reserved number?", [
         { text: "Keep", style: "cancel" },
         { text: "Cancel", style: "destructive", onPress: () => void apply() },
       ]);
     }
   };
 
-  const tableRows: ReservationRowItem[] = filtered.map((r) => ({
-    id: r.id,
-    game: r.game,
-    number: r.number,
-    status: r.status,
-    expiresAt: r.expiresAt,
-    displayName: r.displayName,
-    canPay: !isAdmin && r.status === "PENDING" && view === "MINE",
-    canCancel: !isAdmin && r.status === "PENDING" && view === "MINE",
-  }));
+  const tableRows: ReservationRowItem[] = filtered.map((r) => {
+    const isActiveHold = r.status === "RESERVED" && r.expiresAt !== null;
+    const isMine = !isAdmin && r.userId === Number(user?.id);
+
+    return {
+      id: r.id,
+      game: r.game,
+      number: r.number,
+      status: r.displayStatus,
+      expiresAt: r.expiresAt ?? undefined,
+      displayName: r.displayName,
+      canPay: isMine && isActiveHold,
+      canCancel: isMine && isActiveHold,
+    };
+  });
+
+  const activeReservedCount = useMemo(
+    () =>
+      items.filter((r) => r.status === "RESERVED" && r.expiresAt !== null)
+        .length,
+    [items],
+  );
+  const underReviewCount = useMemo(
+    () =>
+      items.filter((r) => r.status === "RESERVED" && r.expiresAt === null)
+        .length,
+    [items],
+  );
+  const confirmedCount = useMemo(
+    () => items.filter((r) => r.status === "CONFIRMED").length,
+    [items],
+  );
 
   return (
     <Screen
       title={isAdmin ? "Reservation management" : "Reservations"}
       subtitle={
         isAdmin
-          ? "Review pending reservations, expiry, cancellations and confirmed numbers."
-          : "View your reservations or browse public reservation statuses."
+          ? "Monitor active holds, frozen payment-review holds, and confirmed tickets."
+          : "View your active holds, tickets under review, and confirmed numbers."
       }
     >
       {isAdmin ? (
@@ -172,19 +216,31 @@ export default function ReservationsScreen({
           {/* Admin Top Stats */}
           <View className="mb-4 flex-row flex-wrap gap-3">
             <StatCard
-              label="Pending"
-              value={items.filter((r) => r.status === "PENDING").length}
-              icon={<Ionicons name="color-wand-outline" size={18} color="#2563EB" />}
+              label="Active Holds"
+              value={activeReservedCount}
+              icon={<Ionicons name="time-outline" size={18} color="#D97706" />}
+            />
+            <StatCard
+              label="Under Review"
+              value={underReviewCount}
+              icon={
+                <Ionicons
+                  name="shield-checkmark-outline"
+                  size={18}
+                  color="#2563EB"
+                />
+              }
             />
             <StatCard
               label="Confirmed"
-              value={items.filter((r) => r.status === "CONFIRMED").length}
-              icon={<Ionicons name="checkmark-circle-sharp" size={18} color="#2563EB" />}
-            />
-            <StatCard
-              label="Expired"
-              value={items.filter((r) => r.status === "EXPIRED").length}
-              icon={<Ionicons name="close-circle-outline" size={18} color="#2563EB" />}
+              value={confirmedCount}
+              icon={
+                <Ionicons
+                  name="checkmark-circle-sharp"
+                  size={18}
+                  color="#16A34A"
+                />
+              }
             />
           </View>
 
@@ -198,7 +254,10 @@ export default function ReservationsScreen({
           />
 
           <View className="mb-4">
-            <AppButton title="Refresh" onPress={() => void loadReservations()} />
+            <AppButton
+              title="Refresh"
+              onPress={() => void loadReservations()}
+            />
           </View>
         </>
       ) : (
@@ -238,7 +297,7 @@ export default function ReservationsScreen({
                   : "text-slate-700 dark:text-slate-300"
               }`}
             >
-              {s === "ALL" ? "All" : s}
+              {s === "ALL" ? "All" : s === "UNDER_REVIEW" ? "Under Review" : s}
             </Text>
           </Pressable>
         ))}
@@ -257,15 +316,25 @@ export default function ReservationsScreen({
           showPlayer={isAdmin || view === "ALL"}
           onPay={
             !isAdmin
-              ? (r) =>
+              ? (r) => {
+                  const fullItem = filtered.find(
+                    (item) => item.id === Number(r.id),
+                  );
                   router.push({
                     pathname: "/(player)/payments",
                     params: {
                       reservationId: String(r.id),
+                      reservationIds: String(r.id),
+                      numberIds: String(fullItem?.numberId ?? r.id),
+                      gameId: fullItem ? String(fullItem.gameId) : "",
                       gameTitle: r.game,
-                      number: String(r.number),
+                      numbers: String(r.number),
+                      amount: fullItem?.numberPrice
+                        ? String(fullItem.numberPrice)
+                        : "",
                     },
-                  })
+                  });
+                }
               : undefined
           }
           onCancel={!isAdmin ? (r) => void cancel(Number(r.id)) : undefined}
@@ -281,8 +350,8 @@ export default function ReservationsScreen({
       {isAdmin ? (
         <View className="mt-4">
           <FeatureNotice
-            title="Expired payment recovery"
-            body="Restore an expired reservation only after reviewing proof and checking that the number is still available. Confirmed reservations are locked; mistakes must be reported through the audit workflow."
+            title="Hold freeze & expiry protection"
+            body="Reservations with status UNDER_REVIEW have their expiry timer frozen while payment proof is reviewed. Rejecting a payment proof in Payments releases those numbers back to AVAILABLE."
           />
         </View>
       ) : null}

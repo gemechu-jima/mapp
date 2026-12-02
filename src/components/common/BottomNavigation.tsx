@@ -22,7 +22,7 @@ const NAV_ITEMS: NavItem[] = [
     activeIcon: "home",
     routes: {
       player: "/(player)/dashboard",
-      admin: "/admin/dashboard",
+      admin: "/admin/AdminDashboard",
     },
   },
   {
@@ -52,7 +52,7 @@ const NAV_ITEMS: NavItem[] = [
     activeIcon: "game-controller",
     routes: {
       player: "/(player)/games",
-      admin: "/admin/games",
+      admin: "/admin/AdminGames",
     },
   },
 ];

@@ -1,85 +1,110 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  RefreshControl,
-  ScrollView,
   View,
 } from "react-native";
 import Screen from "@/components/ui/Screen";
 import StatCard from "@/components/ui/StatCard";
 import StatusPill from "@/components/ui/StatusPill";
 import Search from "@/features/shared/Search";
-import {
-  DrawService,
-  type DrawHistoryRecord,
-  type OfficialDrawWinner,
-} from "@/services/draw.service";
+import { DrawService } from "@/services/draw.service";
+import type { DrawResponse, DrawWinner } from "@/types/draw";
 import { useAuth } from "@/context/AuthContext";
 import { TranslatedText as Text } from "@/components/common/TranslatedText";
-import { Trophy, RefreshCw, Calendar, Sparkles } from "lucide-react-native";
+import { Trophy, RefreshCw, Calendar, Sparkles, ShieldCheck } from "lucide-react-native";
 
 export type SharedDrawHistoryProps = {
   mode?: "player" | "admin";
 };
+
+function getPrizePool(draw: DrawResponse & Record<string, any>): number {
+  return Number(draw.prizePool ?? draw.totalPrize ?? 0) || 0;
+}
 
 export default function DrawHistoryScreen({
   mode = "player",
 }: SharedDrawHistoryProps) {
   const isAdmin = mode === "admin";
   const { user } = useAuth();
-  const currentUserId = user?.id ? Number(user.id) : null;
+  const currentUserId = user?.id != null ? Number(user.id) : null;
 
-  const [draws, setDraws] = useState<DrawHistoryRecord[]>([]);
+  const [draws, setDraws] = useState<DrawResponse[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [filterMode, setFilterMode] = useState<"ALL" | "MY_WINS">("ALL");
+  const [filterMode, setFilterMode] = useState<"ALL" | "MY_WINS" | "VOID">("ALL");
 
-  const loadDrawHistory = async () => {
+  const loadDrawHistory = useCallback(async () => {
+    setLoading(true);
     try {
       const data = await DrawService.getDrawHistory();
-      setDraws(Array.isArray(data) ? data : []);
+      const list: DrawResponse[] = Array.isArray(data) ? data : [];
+      // Players only see official COMPLETED draws; admins can audit VOID draws too
+      setDraws(isAdmin ? list : list.filter((d) => d.status === "COMPLETED"));
     } catch (err) {
       console.error("Failed to load draw history:", err);
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
-  };
+  }, [isAdmin]);
 
   useEffect(() => {
     void loadDrawHistory();
-  }, []);
+  }, [loadDrawHistory]);
 
-  const handleRefresh = () => {
-    setRefreshing(true);
-    void loadDrawHistory();
-  };
-
-  const getUserWin = (winners: OfficialDrawWinner[]) => {
-    if (!currentUserId || !winners) return null;
-    return winners.find((w) => Number(w.userId) === currentUserId) || null;
-  };
-
-  const totalPublishedDraws = draws.length;
-  const totalWinnersCount = draws.reduce(
-    (sum, d) => sum + (Array.isArray(d.winners) ? d.winners.length : 0),
-    0,
+  const getUserWin = useCallback(
+    (winners?: DrawWinner[]) => {
+      if (!currentUserId || !Array.isArray(winners)) return null;
+      return winners.find((w) => Number(w.userId) === currentUserId) || null;
+    },
+    [currentUserId],
   );
-  const totalPoolDistributed = draws.reduce(
-    (sum, d) => sum + (Number(d.totalPrize) || 0),
-    0,
+
+  const completedDraws = useMemo(
+    () => draws.filter((d) => d.status === "COMPLETED"),
+    [draws],
   );
-  const myWinningDraws = draws.filter((d) => getUserWin(d.winners)).length;
-  const myTotalWonPrize = draws.reduce((sum, d) => {
-    const win = getUserWin(d.winners);
-    return sum + (win ? Number(win.prizeAmount) || 0 : 0);
-  }, 0);
+
+  const voidDraws = useMemo(
+    () => draws.filter((d) => d.status === "VOID"),
+    [draws],
+  );
+
+  const totalPublishedDraws = completedDraws.length;
+  const totalWinnersCount = useMemo(
+    () =>
+      completedDraws.reduce(
+        (sum, d) => sum + (Array.isArray(d.winners) ? d.winners.length : 0),
+        0,
+      ),
+    [completedDraws],
+  );
+
+  const totalPoolDistributed = useMemo(
+    () => completedDraws.reduce((sum, d) => sum + getPrizePool(d), 0),
+    [completedDraws],
+  );
+
+  const myWinningDraws = useMemo(
+    () => completedDraws.filter((d) => getUserWin(d.winners)).length,
+    [completedDraws, getUserWin],
+  );
+
+  const myTotalWonPrize = useMemo(
+    () =>
+      completedDraws.reduce((sum, d) => {
+        const win = getUserWin(d.winners);
+        return sum + (win ? Number(win.prizeAmount) || 0 : 0);
+      }, 0),
+    [completedDraws, getUserWin],
+  );
 
   const filteredDraws = useMemo(() => {
     return draws.filter((draw) => {
       if (!isAdmin && filterMode === "MY_WINS" && !getUserWin(draw.winners)) {
+        return false;
+      }
+      if (isAdmin && filterMode === "VOID" && draw.status !== "VOID") {
         return false;
       }
 
@@ -97,7 +122,7 @@ export default function DrawHistoryScreen({
 
       return true;
     });
-  }, [draws, filterMode, searchQuery, currentUserId, isAdmin]);
+  }, [draws, filterMode, searchQuery, getUserWin, isAdmin]);
 
   const getRankBadge = (place: number) => {
     switch (place) {
@@ -161,7 +186,7 @@ export default function DrawHistoryScreen({
       title={isAdmin ? "Draw History" : "Draw Results"}
       subtitle={
         isAdmin
-          ? "Audit all completed draws, winning numbers, and prize payouts."
+          ? "Audit all completed and voided draws, winning numbers, and prize payouts."
           : "Browse official game results, winning numbers, and prize winners."
       }
     >
@@ -201,12 +226,12 @@ export default function DrawHistoryScreen({
 
       {/* Filter Chips & Shared Search Bar */}
       <View className="mb-4 gap-3">
-        <View className="flex-row items-center gap-2">
+        <View className="flex-row flex-wrap items-center gap-2">
           <Pressable
             onPress={() => setFilterMode("ALL")}
             className={`rounded-full border px-4 py-2 ${
               filterMode === "ALL"
-                ? "border-black bg-black"
+                ? "border-black bg-black dark:border-blue-600 dark:bg-blue-600"
                 : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
             }`}
           >
@@ -217,7 +242,7 @@ export default function DrawHistoryScreen({
                   : "text-slate-600 dark:text-slate-300"
               }`}
             >
-              All Draws ({totalPublishedDraws})
+              All ({draws.length})
             </Text>
           </Pressable>
 
@@ -244,13 +269,33 @@ export default function DrawHistoryScreen({
                 My Wins ({myWinningDraws})
               </Text>
             </Pressable>
+          ) : voidDraws.length > 0 ? (
+            <Pressable
+              onPress={() => setFilterMode("VOID")}
+              className={`rounded-full border px-4 py-2 ${
+                filterMode === "VOID"
+                  ? "border-rose-600 bg-rose-600"
+                  : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+              }`}
+            >
+              <Text
+                className={`text-xs font-semibold ${
+                  filterMode === "VOID"
+                    ? "text-white"
+                    : "text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                Voided ({voidDraws.length})
+              </Text>
+            </Pressable>
           ) : null}
 
           <Pressable
-            onPress={handleRefresh}
+            onPress={() => void loadDrawHistory()}
+            disabled={loading}
             className="ml-auto rounded-full border border-slate-200 bg-white p-2 dark:border-slate-800 dark:bg-slate-900"
           >
-            <RefreshCw size={14} color="#64748b" />
+            <RefreshCw size={14} color={loading ? "#94a3b8" : "#64748b"} />
           </Pressable>
         </View>
 
@@ -264,13 +309,7 @@ export default function DrawHistoryScreen({
       </View>
 
       {/* Main Draw History List */}
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
-        }
-        contentContainerStyle={{ paddingBottom: 60 }}
-      >
+      <View className="pb-12">
         {loading ? (
           <View className="items-center justify-center py-16">
             <ActivityIndicator size="large" color="#0284c7" />
@@ -284,29 +323,33 @@ export default function DrawHistoryScreen({
             <Text className="mt-4 text-base font-semibold text-slate-700 dark:text-slate-200">
               {!isAdmin && filterMode === "MY_WINS"
                 ? "No winning draws yet"
-                : "No published draw results yet"}
+                : "No draw results found"}
             </Text>
             <Text className="mt-1 max-w-xs text-center text-xs text-slate-500">
               {!isAdmin && filterMode === "MY_WINS"
-                ? "Keep playing! When your reserved numbers are drawn, your winning badges and prize payouts will appear right here."
-                : "Past games and official winning numbers will be listed here after admin completes a live draw."}
+                ? "Keep playing! When your confirmed numbers are drawn, your winning badges and prize payouts will appear here."
+                : "Completed games and official winning numbers will be listed here after an official draw."}
             </Text>
           </View>
         ) : (
           <View className="gap-4">
             {filteredDraws.map((draw) => {
-              const myWin = !isAdmin ? getUserWin(draw.winners) : null;
+              const isVoid = draw.status === "VOID";
+              const myWin = !isAdmin && !isVoid ? getUserWin(draw.winners) : null;
               const sortedWinners = [...(draw.winners || [])].sort(
                 (a, b) => a.place - b.place,
               );
+              const pool = getPrizePool(draw);
 
               return (
                 <View
                   key={draw.id}
-                  className={`rounded-2xl border bg-white p-4 shadow-sm dark:bg-slate-900 ${
-                    myWin
-                      ? "border-amber-400 bg-amber-50/20 dark:border-amber-600"
-                      : "border-slate-200 dark:border-slate-800"
+                  className={`rounded-2xl border p-4 shadow-sm ${
+                    isVoid
+                      ? "border-rose-300 bg-rose-50/30 dark:border-rose-900 dark:bg-rose-950/20"
+                      : myWin
+                        ? "border-amber-400 bg-amber-50/20 dark:border-amber-600 dark:bg-slate-900"
+                        : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
                   }`}
                 >
                   {/* Card Header: Title, Date, Status */}
@@ -314,23 +357,32 @@ export default function DrawHistoryScreen({
                     <View className="flex-1 pr-2">
                       <View className="flex-row flex-wrap items-center gap-1.5">
                         <Text className="text-base font-bold text-slate-900 dark:text-slate-100">
-                          {draw.gameTitle || `Bingo Game #${draw.gameId}`}
+                          {draw.gameTitle || `Game #${draw.gameId}`}
                         </Text>
-                        <StatusPill status="COMPLETED" />
+                        <StatusPill status={draw.status} />
                       </View>
-                      <View className="mt-1 flex-row items-center gap-1">
+                      <View className="mt-1 flex-row flex-wrap items-center gap-1">
                         <Calendar size={13} color="#94a3b8" />
                         <Text className="text-xs text-slate-500 dark:text-slate-400">
                           {formatDate(draw.createdAt)}
                         </Text>
-                        {draw.totalPrize > 0 && (
+                        {pool > 0 && (
                           <Text className="ml-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                            • Pool: {draw.totalPrize.toLocaleString()} ETB
+                            · Pool: {pool.toLocaleString()} ETB
                           </Text>
                         )}
                       </View>
                     </View>
                   </View>
+
+                  {/* Void Reason Banner (Admin) */}
+                  {isVoid && draw.voidReason ? (
+                    <View className="mt-3 rounded-xl bg-rose-100 px-3 py-2 dark:bg-rose-950/60">
+                      <Text className="text-xs font-semibold text-rose-800 dark:text-rose-200">
+                        Void reason: {draw.voidReason}
+                      </Text>
+                    </View>
+                  ) : null}
 
                   {/* Highlight banner if current user won */}
                   {myWin && (
@@ -338,20 +390,20 @@ export default function DrawHistoryScreen({
                       <Sparkles size={18} color="#f59e0b" />
                       <View className="flex-1">
                         <Text className="text-xs font-bold text-amber-800 dark:text-amber-300">
-                          🎉 You Won {myWin.tierName || `#${myWin.place}`}!
+                          🎉 You Won {getRankBadge(myWin.place).label}!
                         </Text>
                         <Text className="text-xs text-amber-700 dark:text-amber-400">
                           Your Lucky Number #{myWin.number} won{" "}
-                          {myWin.prizeAmount.toLocaleString()} ETB
+                          {Number(myWin.prizeAmount || 0).toLocaleString()} ETB
                         </Text>
                       </View>
                     </View>
                   )}
 
-                  {/* Section: Winning Numbers Breakdown */}
+                  {/* Winning Numbers Breakdown */}
                   <View className="mt-3.5">
                     <Text className="mb-2.5 text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                      Official Winning Numbers
+                      {isVoid ? "Voided Draw Numbers" : "Official Winning Numbers"}
                     </Text>
 
                     <View className="gap-2">
@@ -359,6 +411,7 @@ export default function DrawHistoryScreen({
                         const rank = getRankBadge(winner.place);
                         const isMe =
                           !isAdmin &&
+                          !isVoid &&
                           currentUserId &&
                           Number(winner.userId) === currentUserId;
 
@@ -385,7 +438,7 @@ export default function DrawHistoryScreen({
                                   <Text
                                     className={`text-xs font-bold ${rank.text}`}
                                   >
-                                    {winner.tierName || rank.label}
+                                    {rank.label}
                                   </Text>
                                   {isMe && (
                                     <View className="rounded-md bg-amber-500 px-1.5 py-0.5">
@@ -421,12 +474,40 @@ export default function DrawHistoryScreen({
                       })}
                     </View>
                   </View>
+
+                  {/* Provably Fair Verification Footer */}
+                  {(draw.seedHash || draw.seedRevealed) && (
+                    <View className="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+                      <View className="flex-row items-center gap-1">
+                        <ShieldCheck size={12} color="#059669" />
+                        <Text className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                          Provably Fair (SHA-256)
+                        </Text>
+                      </View>
+                      {draw.seedHash ? (
+                        <Text
+                          className="mt-1 font-mono text-[10px] text-slate-600 dark:text-slate-300"
+                          numberOfLines={1}
+                        >
+                          Hash: {draw.seedHash}
+                        </Text>
+                      ) : null}
+                      {draw.seedRevealed ? (
+                        <Text
+                          className="mt-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-400"
+                          numberOfLines={1}
+                        >
+                          Seed: {draw.seedRevealed}
+                        </Text>
+                      ) : null}
+                    </View>
+                  )}
                 </View>
               );
             })}
           </View>
         )}
-      </ScrollView>
+      </View>
     </Screen>
   );
 }

@@ -39,13 +39,13 @@ export default function AdminSidebar({ visible, onClose }: Props) {
       label: "Dashboard",
       icon: LayoutDashboard,
       active: path.endsWith("/dashboard"),
-      onPress: () => go("/admin/dashboard"),
+      onPress: () => go("/admin/AdminDashboard"),
     },
     {
       label: "Manage Games",
       icon: Gamepad2,
       active: path.endsWith("/games"),
-      onPress: () => go("/admin/games"),
+      onPress: () => go("/admin/AdminGames"),
     },
     {
       label: "Number Inventory",
@@ -63,13 +63,13 @@ export default function AdminSidebar({ visible, onClose }: Props) {
       label: "Payment Review",
       icon: CreditCard,
       active: path.endsWith("/payments"),
-      onPress: () => go("/admin/payments"),
+      onPress: () => go("/admin/AdminPayments"),
     },
     {
       label: "Draw Now",
       icon: Dices,
       active: path.endsWith("/draw"),
-      onPress: () => go("/admin/draw"),
+      onPress: () => go("/admin/AdminDraw"),
     },
     {
       label: "Draw History",

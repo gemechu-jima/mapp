@@ -3,7 +3,7 @@ import PublicHeader from "@/components/common/PublicHeader";
 import { TranslatedText as Text } from "@/components/common/TranslatedText";
 import AdminSidebar from "@/components/layout/AdminSidebar";
 import PlayerSidebar from "@/components/layout/PlayerSidebar";
-import BottonNavigation from "./BottomNavigation";
+import BottomNavigation from "./BottomNavigation";
 import { useAuth } from "@/context/AuthContext";
 import { PaymentService } from "@/services/payment.service";
 import { NotificationService } from "@/services/notification.service";
@@ -23,20 +23,31 @@ export default function DashboardShell({ role, children }: Props) {
   const title = role === "admin" ? "Game Admin" : "Game";
 
   useEffect(() => {
+    let active = true;
+
     if (role === "admin") {
       PaymentService.getAll()
         .then((list) => {
-          const pending = list.filter(
-            (p) => p.status === "SUBMITTED" || p.status === "UNDER_REVIEW"
+          if (!active) return;
+          const items = Array.isArray(list) ? list : [];
+          const underReview = items.filter(
+            (p) => p.status === "UNDER_REVIEW"
           ).length;
-          setUnreadCount(pending);
+          setUnreadCount(underReview);
         })
         .catch(() => {});
     } else {
       NotificationService.getUnreadCount()
-        .then((res) => setUnreadCount(res.unreadCount))
+        .then((res) => {
+          if (!active) return;
+          setUnreadCount(Number(res?.unreadCount ?? 0));
+        })
         .catch(() => {});
     }
+
+    return () => {
+      active = false;
+    };
   }, [role]);
 
   return (
@@ -46,7 +57,7 @@ export default function DashboardShell({ role, children }: Props) {
         paddingTop: insets.top,
         paddingBottom: insets.bottom,
       }}
-      className="flex-1 bg-slate-50 dark:bg-slate-950 overflow-hidden border-2 rounded-xl border-green-500 border-spacing-7"
+      className="flex-1 rounded-xl border-2 border-green-500 bg-slate-50 dark:bg-slate-950"
     >
       <View className="z-20 flex-row items-center justify-between border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-950">
         <View className="flex-row items-center gap-2">
@@ -94,13 +105,16 @@ export default function DashboardShell({ role, children }: Props) {
           </Pressable>
         </View>
       </View>
+
       <View className="flex-1">{children}</View>
+
       {role === "admin" ? (
         <AdminSidebar visible={menuOpen} onClose={() => setMenuOpen(false)} />
       ) : (
         <PlayerSidebar visible={menuOpen} onClose={() => setMenuOpen(false)} />
       )}
-      <BottonNavigation/>
+
+      <BottomNavigation />
     </View>
   );
 }

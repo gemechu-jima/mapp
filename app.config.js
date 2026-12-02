@@ -56,6 +56,7 @@ module.exports = ({ config }) => {
       ],
       "expo-font",
       "expo-asset",
+      "expo-secure-store"
     ],
     experiments: {
       typedRoutes: true,

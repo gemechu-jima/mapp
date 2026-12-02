@@ -3,7 +3,10 @@ import DashboardShell from '@/components/common/DashboardShell';
 import { useAuth } from '@/context/AuthContext';
 import { ActivityIndicator, View } from 'react-native';
 export default function AdminLayout() {
-   const { user, isLoading } = useAuth();
+  
+   const {user, isLoading, isAuthenticated, hasRole } = useAuth();
+if (isLoading) return null; // or a splash screen
+if (!isAuthenticated || !hasRole('ADMIN')) return <Redirect href="/auth/login" />;
   if (isLoading) {
     return (
       <View className="flex-1 items-center justify-center bg-slate-50 dark:bg-slate-950">

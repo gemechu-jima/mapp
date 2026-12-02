@@ -1,4 +1,7 @@
 import type { AuthResponse, RegisterRequest } from '@/types/auth';
+import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from './api';
 
 export async function loginUser(phoneNumber: string, activationCode?: string) {
@@ -26,3 +29,14 @@ export async function registerUserSMS(data: RegisterRequest): Promise<AuthRespon
   const response = await api.post<AuthResponse>('/users/register-sms', data);
   return response.data;
 }
+
+
+// SecureStore (encrypted) on phones; AsyncStorage on web, where SecureStore does not exist
+export const authStorage = {
+  get: (key: string) =>
+    Platform.OS === 'web' ? AsyncStorage.getItem(key) : SecureStore.getItemAsync(key),
+  set: (key: string, value: string) =>
+    Platform.OS === 'web' ? AsyncStorage.setItem(key, value) : SecureStore.setItemAsync(key, value),
+  remove: (key: string) =>
+    Platform.OS === 'web' ? AsyncStorage.removeItem(key) : SecureStore.deleteItemAsync(key),
+};
