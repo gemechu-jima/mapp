@@ -1,4 +1,4 @@
-import { Redirect, Stack, Tabs } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
 import DashboardShell from '@/components/common/DashboardShell';
 import { useAuth } from '@/context/AuthContext';

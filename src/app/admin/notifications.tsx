@@ -1,17 +1,32 @@
-import { TranslatedText as Text, TranslatedTextInput as TextInput } from "@/components/common/TranslatedText";
+import {
+  TranslatedText as Text,
+  TranslatedTextInput as TextInput,
+} from "@/components/common/TranslatedText";
 import AppButton from "@/components/ui/AppButton";
 import Screen from "@/components/ui/Screen";
 import StatusPill from "@/components/ui/StatusPill";
 import StatCard from "@/components/ui/StatCard";
-import FeatureNotice from "@/features/shared/FeatureNotice";
 import { PaymentService } from "@/services/payment.service";
 import { NumberService } from "@/services/number.service";
 import type { PaymentProof } from "@/types/payment";
 import type { GameNumber } from "@/types/number";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Image, Platform, Pressable, View } from "react-native";
-import { ArrowLeft, CheckCircle2, Clock, RefreshCw, XCircle } from "lucide-react-native";
+import { useTranslation } from "react-i18next";
+import { translateUiText } from "@/i18n/uiTranslations";
+import { ArrowLeft, CheckCircle2, Clock, RefreshCw } from "lucide-react-native";
+
+function formatCoveredNumbers(proof: PaymentProof): string {
+  const ids =
+    Array.isArray(proof.numberIds) && proof.numberIds.length > 0
+      ? proof.numberIds
+      : proof.numberId != null
+        ? [proof.numberId]
+        : [];
+  if (ids.length === 0) return "N/A";
+  return ids.map((id) => `#${id}`).join(", ");
+}
 
 export default function AdminNotifications() {
   const params = useLocalSearchParams<{ highlightId?: string }>();
@@ -20,14 +35,14 @@ export default function AdminNotifications() {
   const [loading, setLoading] = useState(true);
   const [rejectingId, setRejectingId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState("");
-  const [processingId, setProcessingId] = useState<number | null>(null);
+  const [processingKey, setProcessingKey] = useState<string | null>(null);
 
   const notify = (title: string, msg: string) =>
     Platform.OS === "web"
       ? window.alert(`${title}\n${msg}`)
       : Alert.alert(title, msg);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [allProofs, allNumbers] = await Promise.all([
@@ -39,82 +54,121 @@ export default function AdminNotifications() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     void loadData();
-  }, []);
+  }, [loadData]);
 
-  // Filter proofs awaiting review
-  const pendingProofs = proofs.filter(
-    (p) => p.status === "SUBMITTED" || p.status === "UNDER_REVIEW"
+  // Proofs currently awaiting admin verification
+  const pendingProofs = useMemo(
+    () => proofs.filter((p) => p.status === "UNDER_REVIEW"),
+    [proofs],
   );
 
-  // Filter numbers currently in RESERVED state (pending payment or proof)
-  const pendingNumbers = activeNumbers.filter((n) => n.status === "RESERVED");
+  // Active holds awaiting payment upload (exclude holds frozen under payment review: expiresAt === null)
+  const pendingNumbers = useMemo(
+    () =>
+      activeNumbers.filter(
+        (n) => n.status === "RESERVED" && n.expiresAt !== null,
+      ),
+    [activeNumbers],
+  );
 
   const handleConfirmProof = async (proof: PaymentProof) => {
+    const key = `proof-${proof.id}`;
     try {
-      setProcessingId(proof.id);
+      setProcessingKey(key);
       await PaymentService.verify(proof.id);
-      notify("Payment Confirmed", `Reservation #${proof.numberId || proof.reservationId} confirmed successfully!`);
+      notify(
+        "Payment Confirmed",
+        `Ticket(s) ${formatCoveredNumbers(proof)} confirmed successfully!`,
+      );
       await loadData();
     } catch (e: any) {
-      notify("Action Failed", e?.response?.data?.message ?? "Could not confirm payment.");
+      notify(
+        "Action Failed",
+        e?.response?.data?.message ?? e?.message ?? "Could not confirm payment.",
+      );
     } finally {
-      setProcessingId(null);
+      setProcessingKey(null);
     }
   };
 
   const handleRejectProof = async (proof: PaymentProof) => {
     if (!rejectReason.trim()) {
-      notify("Reason Required", "Please provide a reason for rejecting this payment proof.");
+      notify(
+        "Reason Required",
+        "Please provide a reason for rejecting this payment proof.",
+      );
       return;
     }
+    const key = `proof-${proof.id}`;
     try {
-      setProcessingId(proof.id);
-      await PaymentService.reject(proof.id, { note: rejectReason.trim() });
-      notify("Payment Rejected", `Reservation #${proof.numberId || proof.reservationId} has been rejected and released.`);
+      setProcessingKey(key);
+      const trimmed = rejectReason.trim();
+      await PaymentService.reject(proof.id, {
+        reviewNote: trimmed,
+        note: trimmed,
+      } as any);
+      notify(
+        "Payment Rejected",
+        `Proof #${proof.id} rejected and ticket(s) ${formatCoveredNumbers(proof)} released.`,
+      );
       setRejectingId(null);
       setRejectReason("");
       await loadData();
     } catch (e: any) {
-      notify("Action Failed", e?.response?.data?.message ?? "Could not reject payment.");
+      notify(
+        "Action Failed",
+        e?.response?.data?.message ?? e?.message ?? "Could not reject payment.",
+      );
     } finally {
-      setProcessingId(null);
+      setProcessingKey(null);
     }
   };
 
   const handleQuickConfirmNumber = async (numberId: number) => {
+    const key = `num-${numberId}`;
     try {
-      setProcessingId(numberId);
+      setProcessingKey(key);
       await NumberService.confirm(numberId);
-      notify("Number Confirmed", `Number #${numberId} has been confirmed directly.`);
+      notify("Number Confirmed", `Ticket #${numberId} has been confirmed directly.`);
       await loadData();
     } catch (e: any) {
-      notify("Confirmation Failed", e?.response?.data?.message ?? "Could not confirm number.");
+      notify(
+        "Confirmation Failed",
+        e?.response?.data?.message ?? e?.message ?? "Could not confirm number.",
+      );
     } finally {
-      setProcessingId(null);
+      setProcessingKey(null);
     }
   };
 
   const handleQuickCancelNumber = async (numberId: number) => {
+    const key = `num-${numberId}`;
     try {
-      setProcessingId(numberId);
+      setProcessingKey(key);
       await NumberService.cancel(numberId);
-      notify("Number Cancelled", `Number #${numberId} has been released back to Available.`);
+      notify(
+        "Number Released",
+        `Ticket #${numberId} has been released back to Available.`,
+      );
       await loadData();
     } catch (e: any) {
-      notify("Action Failed", e?.response?.data?.message ?? "Could not cancel number.");
+      notify(
+        "Action Failed",
+        e?.response?.data?.message ?? e?.message ?? "Could not release number.",
+      );
     } finally {
-      setProcessingId(null);
+      setProcessingKey(null);
     }
   };
 
   return (
     <Screen
       title="Admin Notifications"
-      subtitle="Review pending number reservations, inspect payment proofs, and confirm or reject."
+      subtitle="Review payment proofs under verification and monitor active number holds."
     >
       {/* Top action / refresh bar */}
       <View className="mb-4 flex-row items-center justify-between">
@@ -129,7 +183,7 @@ export default function AdminNotifications() {
         </Pressable>
 
         <Pressable
-          onPress={loadData}
+          onPress={() => void loadData()}
           disabled={loading}
           className="flex-row items-center rounded-xl bg-blue-600 px-4 py-3"
         >
@@ -141,12 +195,12 @@ export default function AdminNotifications() {
       {/* Stats summary */}
       <View className="mb-6 flex-row gap-3">
         <StatCard
-          label="Pending Proofs"
+          label="Under Review"
           value={pendingProofs.length}
           icon="💳"
         />
         <StatCard
-          label="Pending Numbers"
+          label="Active Holds"
           value={pendingNumbers.length}
           icon="⏳"
         />
@@ -156,7 +210,7 @@ export default function AdminNotifications() {
       <View className="mb-6">
         <View className="mb-3 flex-row items-center justify-between">
           <Text className="text-lg font-bold text-slate-900 dark:text-white">
-            Pending Payment Proofs ({pendingProofs.length})
+            Payment Proofs Under Review ({pendingProofs.length})
           </Text>
           <Text className="text-xs text-slate-500">Requires Admin Action</Text>
         </View>
@@ -167,15 +221,19 @@ export default function AdminNotifications() {
           <View className="items-center rounded-2xl border border-dashed border-slate-300 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <CheckCircle2 size={32} color="#10b981" />
             <Text className="mt-2 font-semibold text-slate-800 dark:text-white">
-              No pending payment proofs
+              No payment proofs under review
             </Text>
             <Text className="mt-1 text-center text-xs text-slate-500">
-              When players submit payment screenshots, they will appear here immediately for confirmation or rejection.
+              When players submit payment screenshots, they will appear here immediately for verification or rejection.
             </Text>
           </View>
         ) : (
           pendingProofs.map((proof) => {
             const isTarget = params.highlightId === String(proof.id);
+            const isBusy = processingKey === `proof-${proof.id}`;
+            const coveredLabels = formatCoveredNumbers(proof);
+            const timestamp = proof.createdAt;
+
             return (
               <View
                 key={proof.id}
@@ -186,21 +244,33 @@ export default function AdminNotifications() {
                 }`}
               >
                 <View className="mb-2 flex-row items-start justify-between">
-                  <View className="flex-1 mr-2">
+                  <View className="mr-2 flex-1">
                     <Text className="text-base font-bold text-slate-900 dark:text-white">
                       {proof.provider} · Proof #{proof.id}
                     </Text>
                     <Text className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                      Reservation/Number #{proof.numberId || proof.reservationId} · {proof.amount} ETB
+                      {proof.game?.title ? `${proof.game.title} · ` : ""}
+                      Ticket(s): {coveredLabels} · {proof.amount} ETB
                     </Text>
+                    {proof.user ? (
+                      <Text className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        Player:{" "}
+                        {[proof.user.firstName, proof.user.lastName]
+                          .filter(Boolean)
+                          .join(" ") || `User #${proof.userId}`}{" "}
+                        {proof.user.phoneNumber ? `(${proof.user.phoneNumber})` : ""}
+                      </Text>
+                    ) : null}
                     {proof.transactionReference ? (
                       <Text className="mt-1 font-mono text-xs text-blue-600 dark:text-blue-400">
                         Ref: {proof.transactionReference}
                       </Text>
                     ) : null}
-                    <Text className="mt-1 text-xs text-slate-400">
-                      Date: {new Date(proof.submittedAt || (proof as any).createdAt).toLocaleString()}
-                    </Text>
+                    {timestamp ? (
+                      <Text className="mt-1 text-xs text-slate-400">
+                        Submitted: {new Date(timestamp).toLocaleString()}
+                      </Text>
+                    ) : null}
                   </View>
                   <StatusPill status={proof.status} />
                 </View>
@@ -240,9 +310,9 @@ export default function AdminNotifications() {
                         <AppButton
                           title="Confirm Reject"
                           variant="danger"
-                          loading={processingId === proof.id}
-                          disabled={processingId === proof.id}
-                          onPress={() => handleRejectProof(proof)}
+                          loading={isBusy}
+                          disabled={isBusy}
+                          onPress={() => void handleRejectProof(proof)}
                         />
                       </View>
                       <View className="flex-1">
@@ -263,16 +333,16 @@ export default function AdminNotifications() {
                       <AppButton
                         title="Confirm & Verify ✓"
                         variant="primary"
-                        loading={processingId === proof.id}
-                        disabled={processingId === proof.id}
-                        onPress={() => handleConfirmProof(proof)}
+                        loading={isBusy}
+                        disabled={isBusy}
+                        onPress={() => void handleConfirmProof(proof)}
                       />
                     </View>
                     <View className="flex-1">
                       <AppButton
                         title="Reject Proof"
                         variant="danger"
-                        disabled={processingId === proof.id}
+                        disabled={isBusy}
                         onPress={() => setRejectingId(proof.id)}
                       />
                     </View>
@@ -284,71 +354,74 @@ export default function AdminNotifications() {
         )}
       </View>
 
-      {/* Section 2: Numbers Reserved (Pending Payment Transfer) */}
+      {/* Section 2: Active Reserved Numbers (Awaiting Payment Upload) */}
       <View className="mb-6">
         <View className="mb-3 flex-row items-center justify-between">
           <Text className="text-lg font-bold text-slate-900 dark:text-white">
-            Reserved Numbers ({pendingNumbers.length})
+            Active Holds ({pendingNumbers.length})
           </Text>
-          <Text className="text-xs text-slate-500">Active Countdown</Text>
+          <Text className="text-xs text-slate-500">Awaiting Payment</Text>
         </View>
 
         {pendingNumbers.length === 0 ? (
           <View className="items-center rounded-2xl border border-dashed border-slate-300 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <Clock size={32} color="#64748b" />
             <Text className="mt-2 font-semibold text-slate-800 dark:text-white">
-              No active reservations
+              No active unpaid holds
             </Text>
             <Text className="mt-1 text-center text-xs text-slate-500">
-              Numbers reserved by players will appear here with expiration timers.
+              Numbers reserved by players without a submitted payment proof appear here until they pay or expire.
             </Text>
           </View>
         ) : (
-          pendingNumbers.map((num) => (
-            <View
-              key={num.id}
-              className="mb-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-            >
-              <View className="flex-row items-start justify-between">
-                <View className="flex-1 mr-2">
-                  <Text className="font-bold text-slate-900 dark:text-white">
-                    Number #{num.number} · {num.gameTitle || `Game #${num.gameId}`}
-                  </Text>
-                  <Text className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    Player: {num.user?.name || `User #${num.userId}`} ({num.user?.phoneNumber || "No phone"})
-                  </Text>
-                  {num.expiresAt ? (
-                    <Text className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                      Expires: {new Date(num.expiresAt).toLocaleTimeString()}
+          pendingNumbers.map((num) => {
+            const isBusy = processingKey === `num-${num.id}`;
+            return (
+              <View
+                key={num.id}
+                className="mb-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+              >
+                <View className="flex-row items-start justify-between">
+                  <View className="mr-2 flex-1">
+                    <Text className="font-bold text-slate-900 dark:text-white">
+                      Number #{num.number} · {num.gameTitle || `Game #${num.gameId}`}
                     </Text>
-                  ) : null}
+                    <Text className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                      Player: {num.user?.name || `User #${num.userId}`} (
+                      {num.user?.phoneNumber || "No phone"})
+                    </Text>
+                    {num.expiresAt ? (
+                      <Text className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                        Expires: {new Date(num.expiresAt).toLocaleTimeString()}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <StatusPill status={num.status} />
                 </View>
-                <StatusPill status={num.status} />
-              </View>
 
-              {/* Direct manual admin override for number */}
-              <View className="mt-3 flex-row gap-2">
-                <View className="flex-1">
-                  <AppButton
-                    title="Direct Confirm"
-                    variant="primary"
-                    loading={processingId === num.id}
-                    disabled={processingId === num.id}
-                    onPress={() => handleQuickConfirmNumber(num.id)}
-                  />
-                </View>
-                <View className="flex-1">
-                  <AppButton
-                    title="Release Number"
-                    variant="secondary"
-                    loading={processingId === num.id}
-                    disabled={processingId === num.id}
-                    onPress={() => handleQuickCancelNumber(num.id)}
-                  />
+                <View className="mt-3 flex-row gap-2">
+                  <View className="flex-1">
+                    <AppButton
+                      title="Direct Confirm"
+                      variant="primary"
+                      loading={isBusy}
+                      disabled={isBusy}
+                      onPress={() => void handleQuickConfirmNumber(num.id)}
+                    />
+                  </View>
+                  <View className="flex-1">
+                    <AppButton
+                      title="Release Number"
+                      variant="secondary"
+                      loading={isBusy}
+                      disabled={isBusy}
+                      onPress={() => void handleQuickCancelNumber(num.id)}
+                    />
+                  </View>
                 </View>
               </View>
-            </View>
-          ))
+            );
+          })
         )}
       </View>
     </Screen>

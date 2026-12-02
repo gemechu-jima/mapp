@@ -12,6 +12,8 @@ import { Bell } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTranslation } from "react-i18next";
+import { translateUiText } from "@/i18n/uiTranslations";
 
 type Props = { role: "player" | "admin"; children: ReactNode };
 
@@ -19,6 +21,7 @@ export default function DashboardShell({ role, children }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const insets = useSafeAreaInsets();
+  const { i18n } = useTranslation();
   const { user } = useAuth();
   const title = role === "admin" ? "Game Admin" : "Game";
 
@@ -57,12 +60,12 @@ export default function DashboardShell({ role, children }: Props) {
         paddingTop: insets.top,
         paddingBottom: insets.bottom,
       }}
-      className="flex-1 rounded-xl border-2 border-green-500 bg-slate-50 dark:bg-slate-950"
+      className="flex-1 bg-slate-50 dark:bg-slate-950"
     >
       <View className="z-20 flex-row items-center justify-between border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-950">
-        <View className="flex-row items-center gap-2">
+        <View className="flex-1 flex-row items-center gap-2">
           <HamburgerButton onPress={() => setMenuOpen(true)} />
-          <View className="max-w-28">
+          <View className="flex-1 min-w-0">
             <Text
               numberOfLines={1}
               className="text-base font-bold text-slate-900 dark:text-white"
@@ -84,7 +87,7 @@ export default function DashboardShell({ role, children }: Props) {
           <PublicHeader compact />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Notifications"
+            accessibilityLabel={translateUiText("Notifications", i18n.language)}
             onPress={() =>
               router.push(
                 role === "admin"

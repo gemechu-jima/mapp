@@ -22,14 +22,15 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Platform, Pressable, Share, View } from "react-native";
 
-type PendingReservation = {
+type ActiveHold = {
   id: number;
+  numberId: number;
   gameId: number;
   gameTitle: string;
   number: number;
   price: number;
   status: string;
-  expiresAt: string;
+  expiresAt: string | null;
 };
 
 function formatCountdown(msRemaining: number): string {
@@ -45,21 +46,17 @@ export default function PlayerPayments() {
   const params = useLocalSearchParams<{
     reservationId?: string;
     reservationIds?: string;
+    numberIds?: string;
     gameId?: string;
   }>();
 
-  // Optional pre-selected IDs if navigated directly from reservation/game screen
   const initialParamIds = useMemo(() => {
-    if (params.reservationIds) {
-      return params.reservationIds.split(",").map(Number).filter(Boolean);
-    }
-    if (params.reservationId) {
-      return [Number(params.reservationId)].filter(Boolean);
-    }
-    return [];
-  }, [params.reservationId, params.reservationIds]);
+    const raw = params.numberIds || params.reservationIds || params.reservationId;
+    if (!raw) return [];
+    return raw.split(",").map(Number).filter(Boolean);
+  }, [params.numberIds, params.reservationId, params.reservationIds]);
 
-  const [pendingList, setPendingList] = useState<PendingReservation[]>([]);
+  const [pendingList, setPendingList] = useState<ActiveHold[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [loadingReservations, setLoadingReservations] = useState(true);
   const [now, setNow] = useState(() => Date.now());
@@ -81,6 +78,11 @@ export default function PlayerPayments() {
   );
   const [copied, setCopied] = useState(false);
 
+  const notify = (heading: string, msg: string) =>
+    Platform.OS === "web"
+      ? window.alert(`${heading}\n${msg}`)
+      : Alert.alert(heading, msg);
+
   // 1. Live 1-second ticker for countdown timers
   useEffect(() => {
     const interval = setInterval(() => {
@@ -89,7 +91,7 @@ export default function PlayerPayments() {
     return () => clearInterval(interval);
   }, []);
 
-  // 2. Fetch active PENDING reservations from DB whenever screen opens/focuses
+  // 2. Fetch active unpaid RESERVED holds (status === 'RESERVED' && expiresAt !== null)
   const loadPendingReservations = useCallback(async () => {
     if (!user?.id) {
       setPendingList([]);
@@ -107,45 +109,65 @@ export default function PlayerPayments() {
           : [];
 
       const currentTime = Date.now();
-      const activePending: PendingReservation[] = rawList
+      const activeHolds: ActiveHold[] = rawList
         .filter((r: any) => {
-          if (r.status !== "PENDING") return false;
-          if (!r.expiresAt) return true;
+          const st = String(r.status || "").toUpperCase();
+          // Only RESERVED rows with an active (non-null, future) expiry need payment upload.
+          // When expiresAt is null, a payment proof is already UNDER_REVIEW.
+          if (st !== "RESERVED" && st !== "PENDING") return false;
+          if (!r.expiresAt) return false;
           return new Date(r.expiresAt).getTime() > currentTime;
         })
         .map((r: any) => ({
           id: Number(r.id),
+          numberId: Number(r.numberId ?? r.id),
           gameId: Number(r.gameId),
           gameTitle: r.gameTitle || r.game?.title || `Game #${r.gameId}`,
-          number: r.number?.number ?? r.numberId,
-          price: Number(r.game?.numberPrice ?? r.numberPrice ?? r.amount ?? 100),
-          status: r.status,
+          number: Number(r.number?.number ?? r.number ?? r.numberId ?? r.id),
+          price: Number(r.game?.numberPrice ?? r.numberPrice ?? r.amount ?? 0),
+          status: String(r.status || "RESERVED").toUpperCase(),
           expiresAt: r.expiresAt,
         }));
 
-      setPendingList(activePending);
+      setPendingList(activeHolds);
 
-      // Select URL-passed IDs if present, otherwise select all active pending reservations
+      // Select URL-passed IDs if present, otherwise default to the first game's holds
       if (initialParamIds.length > 0) {
-        const matched = activePending
-          .filter((item) => initialParamIds.includes(item.id))
+        const matched = activeHolds
+          .filter(
+            (item) =>
+              initialParamIds.includes(item.id) ||
+              initialParamIds.includes(item.numberId),
+          )
           .map((item) => item.id);
         setSelectedIds(
-          matched.length > 0 ? matched : activePending.map((i) => i.id),
+          matched.length > 0
+            ? matched
+            : activeHolds
+                .filter((i) => i.gameId === activeHolds[0]?.gameId)
+                .map((i) => i.id),
+        );
+      } else if (activeHolds.length > 0) {
+        const defaultGameId = params.gameId
+          ? Number(params.gameId)
+          : activeHolds[0].gameId;
+        const gameHolds = activeHolds.filter((i) => i.gameId === defaultGameId);
+        setSelectedIds(
+          (gameHolds.length > 0 ? gameHolds : activeHolds).map((i) => i.id),
         );
       } else {
-        setSelectedIds(activePending.map((i) => i.id));
+        setSelectedIds([]);
       }
     } catch {
       setPendingList([]);
     } finally {
       setLoadingReservations(false);
     }
-  }, [user?.id, initialParamIds]);
+  }, [user?.id, initialParamIds, params.gameId]);
 
   useFocusEffect(
     useCallback(() => {
-      loadPendingReservations();
+      void loadPendingReservations();
     }, [loadPendingReservations]),
   );
 
@@ -153,7 +175,7 @@ export default function PlayerPayments() {
   const activeReservations = useMemo(
     () =>
       pendingList.filter(
-        (r) => !r.expiresAt || new Date(r.expiresAt).getTime() > now,
+        (r) => Boolean(r.expiresAt) && new Date(r.expiresAt!).getTime() > now,
       ),
     [pendingList, now],
   );
@@ -164,14 +186,30 @@ export default function PlayerPayments() {
   );
 
   const totalAmount = useMemo(
-    () => selectedReservations.reduce((sum, r) => sum + (r.price || 100), 0),
+    () => selectedReservations.reduce((sum, r) => sum + (r.price || 0), 0),
     [selectedReservations],
   );
 
-  const toggleSelectReservation = (id: number) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+  const toggleSelectReservation = (item: ActiveHold) => {
+    setSelectedIds((prev) => {
+      if (prev.includes(item.id)) {
+        return prev.filter((x) => x !== item.id);
+      }
+      // Keep selection scoped to one game per payment proof
+      const existingGameIds = new Set(
+        activeReservations
+          .filter((r) => prev.includes(r.id))
+          .map((r) => r.gameId),
+      );
+      if (existingGameIds.size > 0 && !existingGameIds.has(item.gameId)) {
+        notify(
+          "Single game per receipt",
+          "Please submit separate payment proofs for different games.",
+        );
+        return [item.id];
+      }
+      return [...prev, item.id];
+    });
   };
 
   const handleCopyNumber = async (number: string) => {
@@ -195,63 +233,69 @@ export default function PlayerPayments() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      Alert.alert(
+      notify(
         "Copy failed",
         "Please press and hold the account number to copy it.",
       );
     }
   };
 
+  const runReferenceCheck = useCallback(
+    (rawRef: string, targetProvider: string) => {
+      if (checkTimeoutRef.current) {
+        clearTimeout(checkTimeoutRef.current);
+      }
+
+      const clean = rawRef.trim();
+      if (!clean || clean.length < 3) {
+        setRefCheckState({ status: "idle", message: "" });
+        return;
+      }
+
+      setRefCheckState({
+        status: "checking",
+        message: "Checking reference uniqueness...",
+      });
+
+      checkTimeoutRef.current = setTimeout(async () => {
+        try {
+          const firstSelected = selectedReservations[0];
+          const res = await PaymentService.checkReference(clean, {
+                provider: targetProvider,
+                numberId: firstSelected ? firstSelected.numberId : undefined,
+                gameId: firstSelected ? firstSelected.gameId : params.gameId,
+          });
+
+          if (res.isUnique) {
+            setRefCheckState({
+              status: "valid",
+              message: res.message || "Reference is unique and valid.",
+            });
+          } else {
+            setRefCheckState({
+              status: "invalid",
+              message:
+                res.message ||
+                "This transaction reference has already been used for this provider.",
+            });
+          }
+        } catch {
+          setRefCheckState({ status: "idle", message: "" });
+        }
+      }, 500);
+    },
+    [selectedReservations, params.gameId],
+  );
+
   const handleReferenceChange = (text: string) => {
     setReference(text);
     const detected = detectPaymentProvider(text);
+    const nextProvider = detected || provider;
     if (detected) {
       setProvider(detected);
       setAutoDetected(detected);
     }
-
-    if (checkTimeoutRef.current) {
-      clearTimeout(checkTimeoutRef.current);
-    }
-
-    const clean = text.trim();
-    if (!clean || clean.length < 3) {
-      setRefCheckState({ status: "idle", message: "" });
-      return;
-    }
-
-    setRefCheckState({
-      status: "checking",
-      message: "Checking reference uniqueness...",
-    });
-
-    checkTimeoutRef.current = setTimeout(async () => {
-      try {
-        const firstSelected = selectedReservations[0];
-        const res = await PaymentService.checkReference(clean, {
-          reservationId: firstSelected ? String(firstSelected.id) : undefined,
-          gameId: firstSelected
-            ? String(firstSelected.gameId)
-            : params.gameId,
-        });
-
-        if (res.isUnique) {
-          setRefCheckState({
-            status: "valid",
-            message: res.message || "Reference is unique and valid.",
-          });
-        } else {
-          setRefCheckState({
-            status: "invalid",
-            message:
-              res.message ||
-              "This transaction reference has already been used.",
-          });
-        }
-      } catch {
-        setRefCheckState({ status: "idle", message: "" });
-      }
-    }, 500);
+    runReferenceCheck(text, nextProvider);
   };
 
   useEffect(() => {
@@ -264,20 +308,20 @@ export default function PlayerPayments() {
 
   const handlePayment = async () => {
     if (selectedReservations.length === 0) {
-      Alert.alert(
+      notify(
         "No active reservation",
-        "You have no active reserved numbers selected, or your reservation time expired.",
+        "You have no active reserved numbers selected, or your hold timer expired.",
       );
       return;
     }
 
     if (!selectedPayment) {
-      Alert.alert("Error", "Please select a payment provider.");
+      notify("Error", "Please select a payment provider.");
       return;
     }
 
     if (!reference.trim()) {
-      Alert.alert(
+      notify(
         "Missing reference",
         "Please enter your transaction reference number.",
       );
@@ -285,15 +329,16 @@ export default function PlayerPayments() {
     }
 
     if (refCheckState.status === "invalid") {
-      Alert.alert(
+      notify(
         "Duplicate reference",
-        refCheckState.message || "This reference number has already been used.",
+        refCheckState.message ||
+          "This reference number has already been used for this provider.",
       );
       return;
     }
 
     if (!proof) {
-      Alert.alert("Missing proof", "Please upload your payment screenshot.");
+      notify("Missing proof", "Please upload your payment screenshot.");
       return;
     }
 
@@ -302,7 +347,7 @@ export default function PlayerPayments() {
 
       const proofFileName = `payment-proof-${Date.now()}.jpg`;
 
-      // 1. Upload payment proof directly to Cloudinary (never save file on backend)
+      // 1. Upload payment proof directly to Cloudinary
       const uploadedImage = await uploadImage(
         {
           uri: proof,
@@ -315,29 +360,37 @@ export default function PlayerPayments() {
         },
       );
 
-      // 2. Submit only the Cloudinary URL and metadata to the backend payment table
-      for (const item of selectedReservations) {
-        const resId = String(item.id);
-        await api.post(`/numbers/${resId}/payment-proofs`, {
-          provider: selectedPayment.type,
-          reservationId: resId,
-          numberId: resId,
-          transactionReference: reference.trim(),
-          proofUrl: uploadedImage.url,
-          screenshotUrl: uploadedImage.url,
-        });
-      }
+      // 2. Submit ONE batch payment proof covering all selected numberIds for the game
+      // (avoids hitting the unique (provider, transaction_reference) constraint)
+      const firstItem = selectedReservations[0];
+      const batchNumberIds = selectedReservations.map((r) => r.numberId);
+      const batchTicketNumbers = selectedReservations.map((r) => r.number);
+
+      await api.post(`/numbers/${firstItem.numberId}/payment-proofs`, {
+        gameId: firstItem.gameId,
+        userId: user?.id,
+        reservationId: firstItem.id,
+        numberId: firstItem.numberId,
+        numberIds: batchNumberIds,
+        numbers: batchTicketNumbers,
+        provider: selectedPayment.type,
+        paymentMethod: selectedPayment.type,
+        amount: totalAmount,
+        transactionReference: reference.trim(),
+        referenceNumber: reference.trim(),
+        proofUrl: uploadedImage.url,
+      });
 
       setSubmitted(true);
       if (Platform.OS === "web") {
         window.alert(
-          "Payment submitted! Your payment proof is under admin verification.",
+          "Payment submitted! Your hold timer is now paused while admin verifies your proof.",
         );
         router.replace("/(player)/reservations");
       } else {
         Alert.alert(
           "Payment submitted",
-          "Your payment proof was submitted successfully. Please wait for admin verification.",
+          "Your payment proof was submitted and your number hold is locked while admin verifies your payment.",
           [
             {
               text: "OK",
@@ -348,7 +401,7 @@ export default function PlayerPayments() {
       }
     } catch (error: any) {
       console.error("Payment submission failed:", error);
-      Alert.alert(
+      notify(
         "Submission failed",
         error?.response?.data?.message ??
           error?.message ??
@@ -362,11 +415,11 @@ export default function PlayerPayments() {
   return (
     <Screen
       title="Submit Payment"
-      subtitle="Transfer the amount using the account details below before your reservation timer expires."
+      subtitle="Transfer the exact total using the account details below before your hold timer expires."
     >
       <FeatureNotice
         title="Manual payment workflow"
-        body="Transfer the exact total for your active reservations below, then upload your payment screenshot before the countdown reaches 00:00."
+        body="Transfer the exact total for your selected reserved numbers, then upload your payment screenshot before 00:00. Submitting freezes your hold while admin reviews it."
       />
 
       {/* Active Reserved Numbers from Database with Live Countdown */}
@@ -380,7 +433,7 @@ export default function PlayerPayments() {
         <View className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <View className="mb-2 flex-row items-center justify-between">
             <Text className="font-bold text-slate-900 dark:text-white">
-              Your Active Reservations ({selectedReservations.length}/
+              Active Reserved Numbers ({selectedReservations.length}/
               {activeReservations.length})
             </Text>
             <Text className="text-xs text-slate-500 dark:text-slate-400">
@@ -399,14 +452,14 @@ export default function PlayerPayments() {
               return (
                 <Pressable
                   key={item.id}
-                  onPress={() => toggleSelectReservation(item.id)}
+                  onPress={() => toggleSelectReservation(item)}
                   className={`flex-row items-center justify-between rounded-xl border p-3 ${
                     isSelected
                       ? "border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/40"
                       : "border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950"
                   }`}
                 >
-                  <View className="flex-row items-center gap-2.5 flex-1">
+                  <View className="flex-1 flex-row items-center gap-2.5">
                     <Ionicons
                       name={isSelected ? "checkbox" : "square-outline"}
                       size={20}
@@ -420,7 +473,7 @@ export default function PlayerPayments() {
                         {item.gameTitle} · Number #{item.number}
                       </Text>
                       <Text className="text-xs text-slate-500 dark:text-slate-400">
-                        Res #{item.id} · {item.price} ETB
+                        Ticket #{item.numberId} · {item.price} ETB
                       </Text>
                     </View>
                   </View>
@@ -456,7 +509,8 @@ export default function PlayerPayments() {
 
           <View className="mt-3 flex-row items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
             <Text className="text-sm font-medium text-slate-600 dark:text-slate-300">
-              Total Amount Due
+              Total Amount Due ({selectedReservations.length} ticket
+              {selectedReservations.length === 1 ? "" : "s"})
             </Text>
             <Text className="text-base font-extrabold text-blue-600 dark:text-blue-400">
               {totalAmount} ETB
@@ -469,8 +523,9 @@ export default function PlayerPayments() {
             No active unpaid reservations
           </Text>
           <Text className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Your reserved numbers have either expired and been released or you
-            haven't reserved any numbers yet.
+            Your reserved numbers have either already had payment proofs
+            submitted, expired and been released, or you haven't reserved any
+            numbers yet.
           </Text>
           <View className="mt-3">
             <AppButton
@@ -507,6 +562,9 @@ export default function PlayerPayments() {
               onPress={() => {
                 setProvider(p.type);
                 setAutoDetected(null);
+                if (reference.trim()) {
+                  runReferenceCheck(reference, p.type);
+                }
               }}
             />
           ))}
@@ -619,7 +677,13 @@ export default function PlayerPayments() {
 
         <View className="mt-4">
           <AppButton
-            title={submitting ? "Submitting..." : "Submit Payment Proof"}
+            title={
+              submitting
+                ? "Submitting..."
+                : selectedReservations.length > 0
+                  ? `Submit Payment Proof (${totalAmount} ETB)`
+                  : "Submit Payment Proof"
+            }
             onPress={handlePayment}
             disabled={
               submitting || submitted || selectedReservations.length === 0
@@ -639,8 +703,8 @@ export default function PlayerPayments() {
           <View className="mt-4">
             <StatusPill status="UNDER_REVIEW" />
             <Text className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-              Your payment proof is under review. The admin will verify and
-              confirm your reservation.
+              Your payment proof is under review and your hold timer is frozen.
+              The admin will verify and confirm your tickets.
             </Text>
           </View>
         ) : null}

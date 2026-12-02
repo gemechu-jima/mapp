@@ -82,14 +82,18 @@ const login = useCallback((authenticatedUser: AuthUser, accessToken: string) => 
   setUser(authenticatedUser);
   setToken(accessToken);
   setAuthToken(accessToken);
-  authStorage.set(TOKEN_KEY, accessToken).catch(() => {});
+  authStorage.set(TOKEN_KEY, accessToken).catch((e) => {
+    console.warn('Failed to persist auth token:', e);
+  });
 }, []);
 
 const logout = useCallback(() => {
   setUser(null);
   setToken(null);
   setAuthToken(null);
-  authStorage.remove(TOKEN_KEY).catch(() => {});
+  authStorage.remove(TOKEN_KEY).catch((e) => {
+    console.warn('Failed to remove auth token:', e);
+  });
 }, []);
 
   const hasRole = useCallback((role: UserRole) => user?.role === role, [user]);

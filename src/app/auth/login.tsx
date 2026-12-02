@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -32,7 +33,7 @@ export default function LoginScreen() {
   const notify = (message: string) =>
     Platform.OS === "web"
       ? window.alert(message)
-      : Alert.alert("Bingo", message);
+      : Alert.alert(translateUiText("Bingo", i18n.language), message);
 
   const handlePhoneChange = (text: string) => {
     setPhoneNumber(text);
@@ -99,6 +100,9 @@ export default function LoginScreen() {
         translateUiText("Login failed. Please try again.", i18n.language);
       notify(message);
     }
+    finally{
+      setIsLoading(false);
+    }
   }
 
   return (
@@ -109,7 +113,10 @@ export default function LoginScreen() {
       className="flex-1"
     >
       {/* Dark/Light tint overlay so text & card always have crisp contrast */}
-      <View className="flex-1 bg-slate-950/60 dark:bg-slate-950/75">
+      <KeyboardAvoidingView
+        className="flex-1 bg-slate-950/60 dark:bg-slate-950/75"
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
         <ScrollView
           className="flex-1 px-6"
           contentContainerStyle={{
@@ -167,7 +174,10 @@ export default function LoginScreen() {
                 <RNTextInput
                   value={activationCode}
                   onChangeText={setActivationCode}
-                  placeholder="Enter 6-digit activation code"
+                  placeholder={translateUiText(
+                    "Enter 6-digit activation code",
+                    i18n.language,
+                  )}
                   placeholderTextColor="#94A3B8"
                   keyboardType="number-pad"
                   maxLength={6}
@@ -207,7 +217,7 @@ export default function LoginScreen() {
             </View>
           </View>
         </ScrollView>
-      </View>
+      </KeyboardAvoidingView>
     </ImageBackground>
   );
 }

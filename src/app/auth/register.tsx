@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import {
   Alert,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   View,
@@ -24,7 +25,7 @@ export default function RegisterScreen() {
   const notify = (message: string) => {
     const localized = translateUiText(message, i18n.language);
     if (Platform.OS === "web") window.alert(localized);
-    else Alert.alert("Bingo", localized);
+    else Alert.alert(translateUiText("Bingo", i18n.language), localized);
   };
 
   const handleRegister = async () => {
@@ -93,7 +94,10 @@ export default function RegisterScreen() {
       className="flex-1"
     >
       {/* Tint overlay so text & card always have crisp contrast */}
-      <View className="flex-1 bg-slate-950/60 dark:bg-slate-950/75">
+      <KeyboardAvoidingView
+        className="flex-1 bg-slate-950/60 dark:bg-slate-950/75"
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
         <ScrollView
           className="flex-1 px-6"
           contentContainerStyle={{
@@ -191,7 +195,7 @@ export default function RegisterScreen() {
             </View>
           </View>
         </ScrollView>
-      </View>
+      </KeyboardAvoidingView>
     </ImageBackground>
   );
 }

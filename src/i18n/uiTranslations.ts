@@ -283,7 +283,21 @@ const uiTranslations: Record<string, { am: string; or: string }> = {
   'Don’t have an account?': { am: 'መለያ የለዎትም?', or: 'Herrega hin qabduu?' },
 
   'Payment confirmations, restore actions, draw triggers, permission changes and exceptional corrections should be recorded with actor, timestamp, reason and before/after values.': { am: 'የክፍያ ማረጋገጫዎች፣ የመመለስ እርምጃዎች፣ የዕጣ ማስጀመሪያዎች፣ የፈቃድ ለውጦች እና ልዩ ማስተካከያዎች ከአድራጊ፣ ጊዜ፣ ምክንያት እና ከቀድሞ/በኋላ እሴቶች ጋር መመዝገብ አለባቸው።', or: 'Mirkaneessiin kaffaltii, gochi deebisuu, jalqabbii qooduu, jijjiirama hayyamaa fi sirreeffamni addaa nama raawwate, yeroo, sababa fi gatii duraa/boodaa waliin galmaa’uu qabu.' },
-  
+  'Sign in with your registered phone number': { am: 'በተመዘገበው ስልክ ቁጥርዎ ይግቡ', or: 'Lakkoofsa bilbilaa galmaa’een seeni' },
+  'Account Activation Required (First Login)': { am: 'የመለያ ማግበር ያስፈልጋል (የመጀመሪያ መግቢያ)', or: 'Kakaasni herregaa barbaachisa (Seensa jalqabaa)' },
+  'Enter the 6-digit activation code given to you by Admin. Next time you will log in with your phone number only.': { am: 'አስተዳዳሪው የሰጠዎትን ባለ 6 አሃዝ የማግበሪያ ኮድ ያስገቡ። በሚቀጥለው ጊዜ በስልክ ቁጥርዎ ብቻ ይገባሉ።', or: 'Koodii kakaasaa dijiitii 6 bulchaan siif kenne galchi. Yeroo itti aanu lakkoofsa bilbilaa keetiin qofa seenta.' },
+  'Enter 6-digit activation code': { am: 'ባለ 6 አሃዝ የማግበሪያ ኮድ ያስገቡ', or: 'Koodii kakaasaa dijiitii 6 galchi' },
+  'Activate & Login': { am: 'አግብር እና ግባ', or: 'Kakaasii seeni' },
+  'Register to reserve your lucky numbers': { am: 'ዕድለኛ ቁጥሮችዎን ለመያዝ ይመዝገቡ', or: 'Lakkoofsota carraa kee qabsiisuuf galmaa’i' },
+  'Game Admin': { am: 'የጨዋታ አስተዳዳሪ', or: 'Bulchaa Taphaa' },
+  'Game': { am: 'ጨዋታ', or: 'Tapha' },
+  'Payment Confirmed': { am: 'ክፍያ ተረጋግጧል', or: 'Kaffaltiin mirkanaa’eera' },
+  'Action Failed': { am: 'እርምጃው አልተሳካም', or: 'Gochichi hin milkoofne' },
+  'Reason Required': { am: 'ምክንያት ያስፈልጋል', or: 'Sababni ni barbaachisa' },
+  'Payment Rejected': { am: 'ክፍያ ውድቅ ተደርጓል', or: 'Kaffaltiin kufaa ta’eera' },
+  'Number Confirmed': { am: 'ቁጥር ተረጋግጧል', or: 'Lakkoofsi mirkanaa’eera' },
+  'Confirmation Failed': { am: 'ማረጋገጫው አልተሳካም', or: 'Mirkaneessi hin milkoofne' },
+  'Please provide a reason for rejecting this payment proof.': { am: 'ይህን የክፍያ ማስረጃ ውድቅ ለማድረግ ምክንያት ያቅርቡ።', or: 'Ragaa kaffaltii kana kufaa gochuuf sababa dhiyeessi.' },
 };
 
 export function translateUiText(value: string, language: string): string {

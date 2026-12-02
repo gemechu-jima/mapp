@@ -6,12 +6,13 @@ import StatCard from "@/components/ui/StatCard";
 import FeatureNotice from "@/features/shared/FeatureNotice";
 import StatusPill from "@/components/ui/StatusPill";
 import DrawResultCard from "@/features/draws/DrawResultCard";
-import { DrawService, type OfficialDrawResult } from "@/services/draw.service";
+import { DrawService } from "@/services/draw.service";
 import { GameService } from "@/services/game.service";
 import { NumberService } from "@/services/number.service";
 import type { Game } from "@/types/game";
 import { GameStatus } from "@/types/game";
 import { TranslatedText as Text } from "@/components/common/TranslatedText";
+import { DrawResponse } from "@/types/draw";
 
 interface ConfirmedEntry {
   id: string | number;
@@ -124,7 +125,7 @@ export default function History() {
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
   const [confirmedCount, setConfirmedCount] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
-  const [results, setResults] = useState<OfficialDrawResult[]>([]);
+  const [results, setResults] = useState<DrawResponse[]>([]);
   const [loadingGames, setLoadingGames] = useState(true);
   const [loadingDetails, setLoadingDetails] = useState(false);
 

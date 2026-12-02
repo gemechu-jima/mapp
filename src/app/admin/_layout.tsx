@@ -4,7 +4,7 @@ import { useAuth } from '@/context/AuthContext';
 import { ActivityIndicator, View } from 'react-native';
 export default function AdminLayout() {
   
-   const {user, isLoading, isAuthenticated, hasRole } = useAuth();
+   const { isLoading, isAuthenticated, hasRole } = useAuth();
 if (isLoading) return null; // or a splash screen
 if (!isAuthenticated || !hasRole('ADMIN')) return <Redirect href="/auth/login" />;
   if (isLoading) {
@@ -13,9 +13,6 @@ if (!isAuthenticated || !hasRole('ADMIN')) return <Redirect href="/auth/login" /
         <ActivityIndicator size="large" color="#2563eb" />
       </View>
     );
-  }
-  if (!user || user.role !== 'ADMIN') {
-    return <Redirect href="/auth/login" />;
   }
   return (
     <DashboardShell role="admin">
