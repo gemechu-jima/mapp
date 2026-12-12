@@ -25,6 +25,8 @@ export default function LoginScreen() {
   const [phoneNumber, setPhoneNumber] = useState<string>("");
   const [activationCode, setActivationCode] = useState<string>("");
   const [requiresActivation, setRequiresActivation] = useState<boolean>(false);
+  const [usePassword, setUsePassword] = useState<boolean>(false);
+  const [password, setPassword] = useState<string>("");
   const [isLoading, setIsLoading] = useState(false);
 
   const { t, i18n } = useTranslation();
@@ -66,6 +68,7 @@ export default function LoginScreen() {
       const response = await loginUser(
         phoneNumber.trim(),
         requiresActivation ? activationCode.trim() : undefined,
+        usePassword ? password : undefined,
       );
 
       login(response.user, response.token);
@@ -82,12 +85,24 @@ export default function LoginScreen() {
       const data = error?.response?.data;
 
       // Toggle on the Activation Code box whenever backend returns 403 or requiresActivation
-      if (status === 403 || data?.requiresActivation) {
+      if (data?.requiresActivation) {
         setRequiresActivation(true);
         notify(
           data?.message ||
             translateUiText(
               "First-time login requires an activation code from Admin.",
+              i18n.language,
+            ),
+        );
+        return;
+      }
+
+      if (data?.requiresPassword) {
+        setUsePassword(true);
+        notify(
+          data?.message ||
+            translateUiText(
+              "Password is required for this account.",
               i18n.language,
             ),
         );
@@ -157,6 +172,41 @@ export default function LoginScreen() {
               />
             </View>
 
+            {/* Optional / Required Password Toggle */}
+            <Pressable
+              onPress={() => {
+                setUsePassword((prev) => !prev);
+                setPassword("");
+              }}
+              className="mb-3 flex-row items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/70"
+            >
+              <View className="flex-row items-center gap-2">
+                <Ionicons name="lock-closed-outline" size={16} color="#64748B" />
+                <Text className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Login with password
+                </Text>
+              </View>
+              <Ionicons
+                name={usePassword ? "checkbox" : "square-outline"}
+                size={20}
+                color={usePassword ? "#2563EB" : "#94A3B8"}
+              />
+            </Pressable>
+
+            {usePassword && (
+              <View className="mb-4 flex-row items-center rounded-xl border border-slate-300 bg-slate-50 px-3.5 dark:border-slate-700 dark:bg-slate-800">
+                <Ionicons name="lock-closed-outline" size={18} color="#64748B" />
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Enter your password"
+                  placeholderTextColor="#94A3B8"
+                  secureTextEntry
+                  className="flex-1 px-3 py-3.5 text-slate-900 dark:text-white"
+                />
+              </View>
+            )}
+
             {/* Activation Code Field — Only toggled on when backend reports user is pending activation */}
             {requiresActivation && (
               <View className="mb-4 rounded-2xl border border-amber-300 bg-amber-50/90 p-4 dark:border-amber-800 dark:bg-amber-950/50">
@@ -215,6 +265,13 @@ export default function LoginScreen() {
                 {t("auth.createAccount")}
               </Link>
             </View>
+            <View className="mb-4 items-end">
+            <Pressable onPress={() => router.push("/auth/forgetPassword")}>
+              <Text className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                Forgot password?
+              </Text>
+            </Pressable>
+          </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

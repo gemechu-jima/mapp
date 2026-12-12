@@ -16,6 +16,7 @@ export type AuthUser = {
   name?: string;
   phone: string;
   role: UserRole;
+  hasPassword?: boolean;
 };
 
 type AuthContextType = {
@@ -60,6 +61,7 @@ useEffect(() => {
         name: u.name ?? `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim(),
         phone: u.phone ?? u.phoneNumber,
         role: u.role,
+        hasPassword: Boolean(u.hasPassword ?? u.password),
       });
       setToken(saved);
     } catch (e: any) {

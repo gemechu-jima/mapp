@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Platform, View } from "react-native";
+import { Alert, Platform, View,Pressable } from "react-native";
 import { useAuth } from "@/context/AuthContext";
 import { usePreferences } from "@/context/PreferencesContext";
 import { UserService } from "@/services/user.service";
@@ -17,9 +17,7 @@ export type SharedProfileProps = {
   mode?: "player" | "admin";
 };
 
-export default function ProfileScreen({
-  mode = "player",
-}: SharedProfileProps) {
+export default function ProfileScreen({ mode = "player" }: SharedProfileProps) {
   const isAdmin = mode === "admin";
   const { user, token, login, logout } = useAuth();
   const { isDark, toggleTheme } = usePreferences();
@@ -27,7 +25,13 @@ export default function ProfileScreen({
   const [editing, setEditing] = useState(isAdmin);
   const [name, setName] = useState(user?.name || "");
   const [phone, setPhone] = useState(user?.phone || "");
-  const [role, setRole] = useState(user?.role || (isAdmin ? "ADMIN" : "PLAYER"));
+  const [changePassword, setChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [role, setRole] = useState(
+    user?.role || (isAdmin ? "ADMIN" : "PLAYER"),
+  );
   const [loading, setLoading] = useState(isAdmin);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -87,7 +91,7 @@ export default function ProfileScreen({
       return;
     }
 
-    const validPhoneNumber = /^(?:0\d{9}|251\d{9})$/;
+    const validPhoneNumber = /^(?:0\d{9}|\+?251\d{9})$/;
     if (!validPhoneNumber.test(cleanPhone)) {
       const msg =
         "Enter a valid phone number (10 digits starting with 0, or 12 digits starting with 251).";
@@ -101,10 +105,42 @@ export default function ProfileScreen({
       setErrorMsg(null);
       setSaved(false);
 
+      if (changePassword) {
+        if (newPassword.length < 6) {
+          const msg = "New password must be at least 6 characters.";
+          if (isAdmin) notify("Invalid password", msg);
+          else setErrorMsg(msg);
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          const msg = "New password and confirmation do not match.";
+          if (isAdmin) notify("Invalid password", msg);
+          else setErrorMsg(msg);
+          return;
+        }
+        // if ((user?.hasPassword || isAdmin) && !currentPassword.trim()) {
+        //   const msg = "Current password is required to change your password.";
+        //   if (isAdmin) notify("Current password required", msg);
+        //   else setErrorMsg(msg);
+        //   return;
+        // }
+      }
+
       const res = await UserService.updateProfile({
         name: cleanName,
         phoneNumber: cleanPhone,
+        ...(changePassword && newPassword.trim()
+          ? {
+              currentPassword: currentPassword.trim() || undefined,
+              newPassword: newPassword.trim(),
+            }
+          : {}),
       });
+
+      setChangePassword(false);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
 
       const updatedUser = res?.user;
       if (updatedUser) {
@@ -117,8 +153,7 @@ export default function ProfileScreen({
       if (!isAdmin) setEditing(false);
       setSaved(true);
     } catch (err: any) {
-      const msg =
-        err?.response?.data?.message || "Failed to update profile.";
+      const msg = err?.response?.data?.message || "Failed to update profile.";
       if (isAdmin) notify("Update failed", msg);
       else setErrorMsg(msg);
     } finally {
@@ -144,7 +179,11 @@ export default function ProfileScreen({
     } else {
       Alert.alert("Sign out", "Sign out of your admin account?", [
         { text: "Cancel", style: "cancel" },
-        { text: "Sign out", style: "destructive", onPress: () => void proceed() },
+        {
+          text: "Sign out",
+          style: "destructive",
+          onPress: () => void proceed(),
+        },
       ]);
     }
   };
@@ -255,6 +294,66 @@ export default function ProfileScreen({
                   </Text>
                 </View>
               </>
+            ) : null}
+
+            {(isAdmin || editing) ? (
+              <View className="mb-4">
+                <Pressable
+                  onPress={() => {
+                    setChangePassword((prev) => !prev);
+                    setCurrentPassword("");
+                    setNewPassword("");
+                    setConfirmPassword("");
+                  }}
+                  className="flex-row items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-950"
+                >
+                  <Text className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                    {user?.hasPassword || isAdmin
+                      ? "Change Password"
+                      : "Set Password"}
+                  </Text>
+                  <Text className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                    {changePassword ? "Hide" : "Enable"}
+                  </Text>
+                </Pressable>
+
+                {changePassword ? (
+                  <View className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-950">
+                    {(user?.hasPassword || isAdmin) ? (
+                      <TextInput
+                        value={currentPassword}
+                        onChangeText={(v) => {
+                          setCurrentPassword(v);
+                          setSaved(false);
+                        }}
+                        placeholder="Current password"
+                        secureTextEntry
+                        className="mb-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    ) : null}
+                    <TextInput
+                      value={newPassword}
+                      onChangeText={(v) => {
+                        setNewPassword(v);
+                        setSaved(false);
+                      }}
+                      placeholder="New password (min 6 characters)"
+                      secureTextEntry
+                      className="mb-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                    <TextInput
+                      value={confirmPassword}
+                      onChangeText={(v) => {
+                        setConfirmPassword(v);
+                        setSaved(false);
+                      }}
+                      placeholder="Confirm new password"
+                      secureTextEntry
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </View>
+                ) : null}
+              </View>
             ) : null}
 
             {isAdmin ? (

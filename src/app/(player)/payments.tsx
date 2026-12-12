@@ -102,12 +102,13 @@ export default function PlayerPayments() {
     try {
       setLoadingReservations(true);
       const response: any = await ReservationService.getByUser(user.id);
+      
       const rawList = Array.isArray(response)
         ? response
         : Array.isArray(response?.data)
           ? response.data
           : [];
-
+      console.log("response", response)
       const currentTime = Date.now();
       const activeHolds: ActiveHold[] = rawList
         .filter((r: any) => {
@@ -184,6 +185,7 @@ export default function PlayerPayments() {
     () => activeReservations.filter((r) => selectedIds.includes(r.id)),
     [activeReservations, selectedIds],
   );
+  //console.log("reservation",selectedReservations, activeReservations)
 
   const totalAmount = useMemo(
     () => selectedReservations.reduce((sum, r) => sum + (r.price || 0), 0),

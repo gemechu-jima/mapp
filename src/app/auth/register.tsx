@@ -1,7 +1,9 @@
-import { registerUser, registerUserSMS } from "@/services/auth.service";
+import { registerUser } from "@/services/auth.service";
 import { Link, router } from "expo-router";
 import { useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
+import { openOrDownloadPolicyPdf } from "@/utils/openPolicyPdf";
+import { Download, FileText } from "lucide-react-native";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -14,13 +16,25 @@ import {
 import PublicHeader from "../../components/common/PublicHeader";
 import { useTranslation } from "react-i18next";
 import { translateUiText } from "@/i18n/uiTranslations";
-import { TranslatedText as Text } from "@/components/common/TranslatedText";
-import { TranslatedTextInput as TextInput } from "@/components/common/TranslatedText";
+import {
+  TranslatedText as Text,
+  TranslatedTextInput as TextInput,
+} from "@/components/common/TranslatedText";
+
 export default function RegisterScreen() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [usePassword, setUsePassword] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [agreedTerms, setAgreedTerms] = useState(false);
+  const [agreedPrivacy, setAgreedPrivacy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const canRegister = agreedTerms && agreedPrivacy && !isLoading;
+
   const { i18n } = useTranslation();
   const notify = (message: string) => {
     const localized = translateUiText(message, i18n.language);
@@ -29,6 +43,12 @@ export default function RegisterScreen() {
   };
 
   const handleRegister = async () => {
+    if (!agreedTerms || !agreedPrivacy) {
+      notify(
+        "Please read and accept the Terms, Privacy, and Draw Policy first.",
+      );
+      return;
+    }
     if (firstName.trim().length <= 3) {
       notify("First name must be greater than 3 characters.");
       return;
@@ -39,13 +59,23 @@ export default function RegisterScreen() {
     }
 
     const cleanPhone = phoneNumber.trim();
-    const validPhoneNumber = /^(?:0\d{9}|251\d{9})$/;
+    const validPhoneNumber = /^(?:0\d{9}|\+?251\d{9})$/;
 
     if (!validPhoneNumber.test(cleanPhone)) {
       notify(
-        "Invalid phone number. Use 10 digits starting with 0 (e.g. 0912345678) or 12 digits starting with 251 (e.g. 251912345678).",
+        "Invalid phone number. Use 10 digits starting with 0 (e.g. 0912345678) or +251 / 251 (e.g. +251912345678).",
       );
       return;
+    }
+    if (usePassword) {
+      if (password.length < 6) {
+        notify("Password must be at least 6 characters.");
+        return;
+      }
+      if (password !== confirmPassword) {
+        notify("Passwords do not match.");
+        return;
+      }
     }
     if (isLoading) return;
     setIsLoading(true);
@@ -55,7 +85,8 @@ export default function RegisterScreen() {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         phoneNumber: cleanPhone,
-      });
+        ...(usePassword ? { password } : {}),
+      } as any);
 
       if (response.success) {
         notify(
@@ -99,7 +130,7 @@ export default function RegisterScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
-          className="flex-1 px-6"
+          className="flex-1 px-10"
           contentContainerStyle={{
             flexGrow: 1,
             justifyContent: "center",
@@ -159,7 +190,7 @@ export default function RegisterScreen() {
               <TextInput
                 value={phoneNumber}
                 onChangeText={setPhoneNumber}
-                placeholder="09XXXXXXXX"
+                placeholder="phone number"
                 placeholderTextColor="#94A3B8"
                 keyboardType="phone-pad"
                 autoComplete="tel"
@@ -169,13 +200,155 @@ export default function RegisterScreen() {
               />
             </View>
 
+            {/* Optional Password Toggle */}
             <Pressable
-              onPress={handleRegister}
-              disabled={isLoading}
-              style={({ pressed }) => ({
-                opacity: isLoading ? 0.6 : pressed ? 0.85 : 1,
-              })}
-              className="rounded-xl bg-blue-600 py-4 shadow-md"
+              onPress={() => {
+                setUsePassword((prev) => !prev);
+                setPassword("");
+                setConfirmPassword("");
+              }}
+              className="mb-3 flex-row items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/70"
+            >
+              <View className="flex-row items-center gap-2">
+                <Ionicons
+                  name="lock-closed-outline"
+                  size={16}
+                  color="#64748B"
+                />
+                <Text className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Set a password (optional)
+                </Text>
+              </View>
+              <Ionicons
+                name={usePassword ? "checkbox" : "square-outline"}
+                size={20}
+                color={usePassword ? "#2563EB" : "#94A3B8"}
+              />
+            </Pressable>
+
+            {usePassword && (
+              <View className="mb-4 gap-3">
+                <View className="flex-row items-center rounded-xl border border-slate-300 bg-slate-50 px-3.5 dark:border-slate-700 dark:bg-slate-800">
+                  <Ionicons
+                    name="lock-closed-outline"
+                    size={18}
+                    color="#64748B"
+                  />
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Password (min 6 characters)"
+                    placeholderTextColor="#94A3B8"
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    className="flex-1 px-3 py-3.5 text-slate-900 dark:text-white"
+                  />
+                  <Pressable
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    hitSlop={8}
+                    className="p-1"
+                  >
+                    <Ionicons
+                      name={showPassword ? "eye-off-outline" : "eye-outline"}
+                      size={18}
+                      color="#64748B"
+                    />
+                  </Pressable>
+                </View>
+                <View className="flex-row items-center rounded-xl border border-slate-300 bg-slate-50 px-3.5 dark:border-slate-700 dark:bg-slate-800">
+                  <Ionicons
+                    name="lock-closed-outline"
+                    size={18}
+                    color="#64748B"
+                  />
+                  <TextInput
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    placeholder="Confirm Password"
+                    placeholderTextColor="#94A3B8"
+                    secureTextEntry={!showConfirmPassword}
+                    className="flex-1 px-3 py-3.5 text-slate-900 dark:text-white"
+                  />
+                  <Pressable
+                    onPress={() => setShowConfirmPassword((prev) => !prev)}
+                    hitSlop={8}
+                    className="p-1"
+                  >
+                    <Ionicons
+                      name={
+                        showConfirmPassword ? "eye-off-outline" : "eye-outline"
+                      }
+                      size={18}
+                      color="#64748B"
+                    />
+                  </Pressable>
+                </View>
+              </View>
+            )}
+
+            {/* Terms, Privacy & Policy Checklist + One-Click PDF */}
+            <View className="my-4 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
+              {/* Tick 1 */}
+              <Pressable
+                onPress={() => setAgreedTerms((v) => !v)}
+                className="mb-2.5 flex-row items-start gap-2.5"
+              >
+                <Ionicons
+                  name={agreedTerms ? "checkbox" : "square-outline"}
+                  size={20}
+                  color={agreedTerms ? "#2563EB" : "#94A3B8"}
+                />
+                <Text className="flex-1 text-xs leading-5 text-slate-700 dark:text-slate-300">
+                  I have read and agree to the Terms of Service and Draw & Fair
+                  Play Policy.
+                </Text>
+              </Pressable>
+
+              {/* Tick 2 */}
+              <Pressable
+                onPress={() => setAgreedPrivacy((v) => !v)}
+                className="mb-3 flex-row items-start gap-2.5"
+              >
+                <Ionicons
+                  name={agreedPrivacy ? "checkbox" : "square-outline"}
+                  size={20}
+                  color={agreedPrivacy ? "#2563EB" : "#94A3B8"}
+                />
+                <Text className="flex-1 text-xs leading-5 text-slate-700 dark:text-slate-300">
+                  I agree to the Privacy Policy regarding my account and payment
+                  verification.
+                </Text>
+              </Pressable>
+
+              {/* One-click Read / Download PDF buttons */}
+              <View className="flex-row gap-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
+                <Pressable
+                  onPress={() => void openOrDownloadPolicyPdf("view")}
+                  className="flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 active:opacity-80 dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <FileText size={14} color="#2563EB" />
+                  <Text className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                    Read Policy PDF
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => void openOrDownloadPolicyPdf("download")}
+                  className="flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 active:opacity-80 dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <Download size={14} color="#64748B" />
+                  <Text className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Download PDF
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Single Submit Button (enabled only when both checkboxes are ticked) */}
+            <Pressable
+              onPress={() => void handleRegister()}
+              disabled={!canRegister}
+              className={`rounded-xl py-4 shadow-md ${canRegister ? "bg-blue-600" : "bg-blue-400"} `}
             >
               <Text className="text-center text-base font-bold text-white">
                 {isLoading ? "Registering..." : "Register"}

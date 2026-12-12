@@ -22,6 +22,8 @@ function toReservationResponse(n: GameNumber): ReservationResponse {
       status: n.status,
     },
     gameTitle: n.gameTitle,
+    numberPrice: (n as any).numberPrice ?? (n as any).game?.numberPrice ?? null,
+    game: (n as any).game ?? undefined,
   };
 }
 

@@ -26,7 +26,7 @@ const actions = [
     title: "Manage games",
     desc: "Create games, set rules, and configure prizes",
     icon: Gamepad2,
-    path: "/admin/games",
+    path: "/admin/AdminGames",
   },
   {
     title: "Number inventory",
@@ -44,13 +44,13 @@ const actions = [
     title: "Payment verification",
     desc: "Verify payment receipts and audit reports",
     icon: CreditCard,
-    path: "/admin/payments",
+    path: "/admin/AdminPayments",
   },
   {
     title: "Draw management",
     desc: "Trigger draws, void draws, and verify results",
     icon: Dices,
-    path: "/admin/draw",
+    path: "/admin/AdminDraw",
   },
   {
     title: "Players & permissions",
@@ -80,7 +80,9 @@ const actions = [
 
 export default function AdminDashboard() {
   const [gameCount, setGameCount] = useState<string | number>("—");
-  const [activeTicketsCount, setActiveTicketsCount] = useState<string | number>("—");
+  const [activeTicketsCount, setActiveTicketsCount] = useState<string | number>(
+    "—",
+  );
   const [pendingPayments, setPendingPayments] = useState<string | number>("—");
   const [usersCount, setUsersCount] = useState<string | number>("—");
   const [refreshing, setRefreshing] = useState(false);
@@ -88,10 +90,14 @@ export default function AdminDashboard() {
   const loadStats = useCallback(async () => {
     await Promise.allSettled([
       GameService.getAll().then((list) => setGameCount(list.length)),
-      NumberService.getAllActive().then((list) => setActiveTicketsCount(list.length)),
+      NumberService.getAllActive().then((list) =>
+        setActiveTicketsCount(list.length),
+      ),
       UserService.list().then((list) => setUsersCount(list.length)),
       PaymentService.getAll().then((list) => {
-        const underReview = list.filter((p) => p.status === "UNDER_REVIEW").length;
+        const underReview = list.filter(
+          (p) => p.status === "UNDER_REVIEW",
+        ).length;
         setPendingPayments(underReview);
       }),
     ]);
@@ -128,7 +134,9 @@ export default function AdminDashboard() {
         <StatCard
           label="Games"
           value={gameCount}
-          icon={<Ionicons name="game-controller-sharp" size={18} color="#2563EB" />}
+          icon={
+            <Ionicons name="game-controller-sharp" size={18} color="#2563EB" />
+          }
         />
         <StatCard
           label="Active tickets"
@@ -143,7 +151,9 @@ export default function AdminDashboard() {
         <StatCard
           label="Users"
           value={usersCount}
-          icon={<Ionicons name="person-add-outline" size={18} color="#059669" />}
+          icon={
+            <Ionicons name="person-add-outline" size={18} color="#059669" />
+          }
         />
       </View>
 

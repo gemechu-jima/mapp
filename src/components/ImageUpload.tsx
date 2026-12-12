@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Modal,
   Pressable,
@@ -35,20 +36,28 @@ export default function ImageUpload({
       const permission =await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permission.granted) {
+        Alert.alert(
+          "Permission required",
+          "Please allow photo library access in your device settings to upload an image.",
+        );
         return;
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
-        allowsEditing: true,
+        allowsEditing: false,
         quality: 0.8,
       });
 
       if (!result.canceled && result.assets.length > 0) {
         onChange(result.assets[0].uri);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Image selection failed:", error);
+      Alert.alert(
+        "Image selection failed",
+        error?.message || "Could not open image library.",
+      );
     } finally {
       setLoading(false);
     }

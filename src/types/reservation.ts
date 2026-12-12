@@ -30,6 +30,8 @@ export interface ReservationResponse {
   user?: Partial<User> & { name?: string };
   number?: ReservationNumber;
   gameTitle?: string;
+  numberPrice?: number | null;
+  game?: { id: number; title?: string; numberPrice?: number | null };
 }
 
 export type Reservation = ReservationResponse;

@@ -9,7 +9,12 @@ export const UserService = {
   async updateActivation(id: number, isActivated: boolean): Promise<User> {
     return (await api.patch<User>(`/users/${id}/activation`, { isActivated })).data;
   },
-  async updateProfile(data: { name: string; phoneNumber: string }) {
+  async updateProfile(data: {
+    name: string;
+    phoneNumber: string;
+    currentPassword?: string;
+    newPassword?: string;
+  }) {
     const response = await api.patch('/users/me', data);
     return response.data; // returns { token, user: { id, name, phone, role }, success: true }
   },

@@ -171,11 +171,24 @@ export async function uploadImage(
     throw new Error('Cloudinary cloud name is not configured.');
   }
 
+  const uriExtMatch = normalizedAsset.uri.split('?')[0].match(/\.([a-zA-Z0-9]+)$/);
+  const ext = uriExtMatch ? uriExtMatch[1].toLowerCase() : 'jpg';
+  const inferredMime =
+    ext === 'png'
+      ? 'image/png'
+      : ext === 'webp'
+        ? 'image/webp'
+        : ext === 'gif'
+          ? 'image/gif'
+          : ext === 'heic' || ext === 'heif'
+            ? 'image/heic'
+            : 'image/jpeg';
+
   const fileName =
     options.customFileName ||
     normalizedAsset.name ||
-    `upload_${Date.now()}.jpg`;
-  const mimeType = normalizedAsset.type || 'image/jpeg';
+    `upload_${Date.now()}.${ext}`;
+  const mimeType = normalizedAsset.type || inferredMime;
   const folder = normalizeFolder(options.folder);
   const tags = options.tags?.length ? options.tags.join(',') : undefined;
 

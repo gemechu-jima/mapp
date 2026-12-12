@@ -5,16 +5,16 @@ module.exports = ({ config }) => {
 
   return {
     ...config,
-    name: "wangapay",
+    name: "Shagge Winner",
     slug: "mobileapp",
     owner: "onetwo1",
     version: "1.0.0",
     orientation: "portrait",
-    icon: "./assets/images/wangapay.jpg",
+    icon: "./assets/images/background.png",
     scheme: "mobileapp",
     userInterfaceStyle: "automatic",
     ios: {
-      icon: "./assets/images/wangapay.jpg",
+      icon: "./assets/images/background.png",
       bundleIdentifier: "com.onetwo1.mobileapp",
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
@@ -23,14 +23,14 @@ module.exports = ({ config }) => {
     android: {
       adaptiveIcon: {
         backgroundColor: "#FFFFFF",
-        foregroundImage: "./assets/images/logo.jpg",
+        foregroundImage: "./assets/images/logo.png",
       },
       predictiveBackGestureEnabled: true,
       package: "com.onetwo1.mobileapp",
     },
     web: {
       output: "static",
-      favicon: "./assets/images/wangapay.jpg",
+      favicon: "./assets/images/background.png",
     },
     plugins: [
       "expo-router",
@@ -38,7 +38,7 @@ module.exports = ({ config }) => {
         "expo-splash-screen",
         {
           backgroundColor: "#FFFFFF",
-          image: "./assets/images/wangapay.jpg",
+          image: "./assets/images/background.png",
           imageWidth: 120,
         },
       ],
@@ -56,7 +56,7 @@ module.exports = ({ config }) => {
       ],
       "expo-font",
       "expo-asset",
-      "expo-secure-store"
+      "expo-secure-store",
     ],
     experiments: {
       typedRoutes: true,
