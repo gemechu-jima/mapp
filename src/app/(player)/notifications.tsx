@@ -16,7 +16,7 @@ import StatusPill from "@/components/ui/StatusPill";
 import { NotificationService } from "@/services/notification.service";
 import type { AppNotification } from "@/types/notification";
 import { TranslatedText as Text } from "@/components/common/TranslatedText";
-import { Bell, Check, CheckCheck, RefreshCw, Trophy, Wallet, Ticket, Info } from "lucide-react-native";
+import { Bell, Check, CheckCheck, RefreshCw, Trophy, Wallet, Ticket, Info, Trash2 } from "lucide-react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 export default function PlayerNotificationsScreen() {
@@ -71,6 +71,15 @@ export default function PlayerNotificationsScreen() {
       notify("Updated", "All notifications marked as read.");
     } catch (e: any) {
       notify("Error", "Could not mark all as read.");
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    try {
+      await NotificationService.delete(id);
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+    } catch (e: any) {
+      notify("Error", "Could not delete notification.");
     }
   };
 
@@ -266,6 +275,15 @@ export default function PlayerNotificationsScreen() {
                         accessibilityLabel="Mark as read"
                       >
                         <Check size={14} color="#2563eb" />
+                      </Pressable>
+                    )}
+                    {item.isRead && (
+                      <Pressable
+                        onPress={() => handleDelete(item.id)}
+                        className="rounded-lg bg-red-100 p-1.5 dark:bg-red-900/60"
+                        accessibilityLabel="Delete notification"
+                      >
+                        <Trash2 size={14} color="#ef4444" />
                       </Pressable>
                     )}
                   </View>

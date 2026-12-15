@@ -23,6 +23,7 @@ export default function PlayerLayout() {
         <Stack.Screen name="games" />
         <Stack.Screen name="game-details" />
         <Stack.Screen name="reservations" />
+        <Stack.Screen name="draw" />
         <Stack.Screen name="ticket" />
         <Stack.Screen name="payments" />
         <Stack.Screen name="results" />

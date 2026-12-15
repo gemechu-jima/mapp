@@ -14,6 +14,9 @@ export const NotificationService = {
   async markAllRead(): Promise<{ success: boolean }> {
     return (await api.patch<{ success: boolean }>('/notifications/read-all')).data;
   },
+  async delete(id: number): Promise<{ success: boolean }> {
+    return (await api.delete<{ success: boolean }>(`/notifications/${id}`)).data;
+  },
   async getTemplates() {
     return (await api.get('/notifications/templates')).data;
   },

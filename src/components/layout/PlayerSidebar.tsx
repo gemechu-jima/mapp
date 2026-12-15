@@ -51,6 +51,12 @@ export default function PlayerSidebar({ visible, onClose }: Props) {
       onPress: () => go("/(player)/reservations"),
     },
     {
+      label: "Live Draw",
+      icon: Trophy,
+      active: path.endsWith("/draw"),
+      onPress: () => go("/(player)/draw"),
+    },
+    {
       label: "Payments",
       icon: CreditCard,
       active: path.endsWith("/payments"),

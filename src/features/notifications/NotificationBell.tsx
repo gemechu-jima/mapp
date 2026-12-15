@@ -24,8 +24,8 @@ export function NotificationBell() {
     try {
       const res = await api.get("/notifications/me");
       setItems(Array.isArray(res.data) ? res.data : []);
-    } catch {
-      // ignore background fetch errors
+    } catch (err) {
+      console.error("Failed to load notifications:", err);
     }
   }, [user?.id]);
 
@@ -39,7 +39,15 @@ export function NotificationBell() {
       }
     });
 
-    return () => sub.remove();
+    // Poll every 30s as fallback in case WebSocket drops
+    const pollInterval = setInterval(() => {
+      void loadNotifications();
+    }, 30000);
+
+    return () => {
+      sub.remove();
+      clearInterval(pollInterval);
+    };
   }, [loadNotifications]);
 
   // 2. Native WebSocket listener (/ws?token=<JWT>)
@@ -69,7 +77,7 @@ export function NotificationBell() {
       const apiBase =
         process.env.EXPO_PUBLIC_API_URL ||
         (api.defaults.baseURL as string) ||
-        "https://bbackend-f1hk.onrender.com/api";
+        "https://shagewinner.onrender.com/api/v1";
 
       const wsBase = apiBase
         .replace(/\/api(\/v1)?\/?$/, "")
