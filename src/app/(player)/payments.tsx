@@ -119,16 +119,17 @@ export default function PlayerPayments() {
           if (!r.expiresAt) return false;
           return new Date(r.expiresAt).getTime() > currentTime;
         })
-        .map((r: any) => ({
-          id: Number(r.id),
-          numberId: Number(r.numberId ?? r.id),
-          gameId: Number(r.gameId),
-          gameTitle: r.gameTitle || r.game?.title || `Game #${r.gameId}`,
-          number: Number(r.number?.number ?? r.number ?? r.numberId ?? r.id),
-          price: Number(r.game?.numberPrice ?? r.numberPrice ?? r.amount ?? 0),
-          status: String(r.status || "RESERVED").toUpperCase(),
-          expiresAt: r.expiresAt,
-        }));
+// In loadPendingReservations (.map):
+      .map((r: any) => ({
+        id: Number(r.id),
+        numberId: Number(r.number?.id ?? r.numberId ?? r.gameNumberId ?? r.id),
+        gameId: Number(r.gameId ?? r.game?.id ?? r.number?.gameId),
+        gameTitle: r.gameTitle || r.game?.title || `Game #${r.gameId}`,
+        number: Number(r.number?.number ?? r.ticketNumber ?? r.number ?? 0),
+        price: Number(r.game?.numberPrice ?? r.numberPrice ?? r.amount ?? 0),
+        status: String(r.status || "RESERVED").toUpperCase(),
+        expiresAt: r.expiresAt,
+      }));
 
       setPendingList(activeHolds);
 
@@ -366,12 +367,13 @@ export default function PlayerPayments() {
       // (avoids hitting the unique (provider, transaction_reference) constraint)
       const firstItem = selectedReservations[0];
       const batchNumberIds = selectedReservations.map((r) => r.numberId);
-      const batchTicketNumbers = selectedReservations.map((r) => r.number);
+      const batchTicketNumbers = selectedReservations
+        .map((r) => r.number)
+        .filter((n) => Number.isInteger(n) && n > 0);
 
       await api.post(`/numbers/${firstItem.numberId}/payment-proofs`, {
         gameId: firstItem.gameId,
         userId: user?.id,
-        reservationId: firstItem.id,
         numberId: firstItem.numberId,
         numberIds: batchNumberIds,
         numbers: batchTicketNumbers,
@@ -402,13 +404,13 @@ export default function PlayerPayments() {
         );
       }
     } catch (error: any) {
-      console.error("Payment submission failed:", error);
-      notify(
-        "Submission failed",
+      const msg =
         error?.response?.data?.message ??
-          error?.message ??
-          "Could not submit your payment proof. Please try again.",
-      );
+        error?.message ??
+        "Could not submit your payment proof. Please try again.";
+      console.error("Payment submission failed:", msg);
+      notify("Submission failed", msg);
+      void loadPendingReservations();
     } finally {
       setSubmitting(false);
     }

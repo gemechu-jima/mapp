@@ -64,9 +64,14 @@ export default function LoginScreen() {
 
     setIsLoading(true);
 
+    const rawPhone = phoneNumber.trim().replace(/[\s\-()]/g, "");
+    const normalizedPhone = /^[79]\d{8}$/.test(rawPhone)
+      ? `+251${rawPhone}`
+      : rawPhone;
+
     try {
       const response = await loginUser(
-        phoneNumber.trim(),
+        normalizedPhone,
         requiresActivation ? activationCode.trim() : undefined,
         usePassword ? password : undefined,
       );
@@ -264,6 +269,16 @@ export default function LoginScreen() {
               >
                 {t("auth.createAccount")}
               </Link>
+            </View>
+            <View className="mt-4 items-center">
+              <Pressable
+                onPress={() => router.replace("/(player)/dashboard")}
+                className="rounded-lg px-3 py-1.5"
+              >
+                <Text className="text-sm font-semibold text-blue-600 dark:text-blue-400">
+                  Browse as Guest
+                </Text>
+              </Pressable>
             </View>
             <View className="mb-4 items-end">
             <Pressable onPress={() => router.push("/auth/forgetPassword")}>

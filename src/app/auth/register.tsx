@@ -58,8 +58,8 @@ export default function RegisterScreen() {
       return;
     }
 
-    const cleanPhone = phoneNumber.trim();
-    const validPhoneNumber = /^(?:0\d{9}|\+?251\d{9})$/;
+    const cleanPhone = phoneNumber.trim().replace(/[\s\-()]/g, "");
+    const validPhoneNumber = /^(?:[79]\d{8}|0[79]\d{8}|\+?251[79]\d{8})$/;
 
     if (!validPhoneNumber.test(cleanPhone)) {
       notify(
@@ -67,6 +67,9 @@ export default function RegisterScreen() {
       );
       return;
     }
+    const normalizedPhone = /^[79]\d{8}$/.test(cleanPhone)
+      ? `+251${cleanPhone}`
+      : cleanPhone;
     if (usePassword) {
       if (password.length < 6) {
         notify("Password must be at least 6 characters.");
@@ -84,14 +87,14 @@ export default function RegisterScreen() {
       const response = await registerUser({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        phoneNumber: cleanPhone,
+        phoneNumber: normalizedPhone,
         ...(usePassword ? { password } : {}),
       } as any);
 
       if (response.success) {
         notify(
           response?.message ||
-            "Registration successful. Please get your activation code from message to log in.",
+            "Registration successful. You get your Activation code via SMS. if not contact admin.",
         );
         router.replace("/auth/login");
       }

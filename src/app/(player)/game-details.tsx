@@ -1,3 +1,4 @@
+import AuthPromptModal from "@/components/common/AuthPromptModal";
 import { TranslatedText as Text } from "@/components/common/TranslatedText";
 import AppButton from "@/components/ui/AppButton";
 import { useAuth } from "@/context/AuthContext";
@@ -39,6 +40,7 @@ export default function GameDetailsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   const notify = (heading: string, msg: string) =>
     Platform.OS === "web"
@@ -161,7 +163,7 @@ export default function GameDetailsScreen() {
     }
 
     if (!user?.id) {
-      notify("Login required", "Please log in again to reserve numbers.");
+      setShowAuthModal(true);
       return;
     }
 
@@ -406,6 +408,11 @@ export default function GameDetailsScreen() {
           </>
         ) : null}
       </View>
+
+      <AuthPromptModal
+        visible={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+      />
     </ScrollView>
   );
 }

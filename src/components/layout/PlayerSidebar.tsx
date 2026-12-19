@@ -22,7 +22,7 @@ type Props = { visible: boolean; onClose: () => void };
 
 export default function PlayerSidebar({ visible, onClose }: Props) {
   const path = usePathname();
-  const { logout } = useAuth();
+  const { logout} = useAuth();
 
   if (!visible) return null;
 

@@ -229,9 +229,9 @@ export default function DrawHistoryScreen({
         <View className="flex-row flex-wrap items-center gap-2">
           <Pressable
             onPress={() => setFilterMode("ALL")}
-            className={`rounded-full border px-4 py-2 ${
+            className={`items-center justify-center rounded-full border px-4 py-2 ${
               filterMode === "ALL"
-                ? "border-black bg-black dark:border-blue-600 dark:bg-blue-600"
+                ? "border-blue-600 bg-blue-600"
                 : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
             }`}
           >

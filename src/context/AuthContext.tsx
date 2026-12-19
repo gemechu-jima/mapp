@@ -27,6 +27,9 @@ type AuthContextType = {
   login: (user: AuthUser, token: string) => void;
   logout: () => void;
   hasRole: (role: UserRole) => boolean;
+  showAuthModal: boolean;
+  setShowAuthModal: (show: boolean) => void;
+
 };
 
 const TOKEN_KEY = 'Lucky_token';
@@ -41,6 +44,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   // Restore session on startup
 useEffect(() => {
@@ -109,8 +113,10 @@ const logout = useCallback(() => {
       login,
       logout,
       hasRole,
+      showAuthModal, 
+      setShowAuthModal
     }),
-    [user, token, isLoading, login, logout, hasRole],
+    [user, token, isLoading, login, logout, hasRole, showAuthModal, setShowAuthModal],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -32,6 +32,7 @@ export interface Game {
   autoDraw: boolean;
   onePrizePerPlayer: boolean;
   salesClosedAt: string | null;
+  imageUrl?: string | null;
   seedHash?: string | null;
   createdBy: number;
   createdAt: string;
@@ -51,6 +52,7 @@ export interface EditableGame {
   autoDraw?: boolean;
   onePrizePerPlayer?: boolean;
   salesClosedAt?: string | null;
+  imageUrl?: string | null;
   prizeDistribution?: Partial<PrizeDistribution>;
 }
 

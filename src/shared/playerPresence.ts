@@ -5,7 +5,7 @@ export function getPlayerPresence(player: {
   lastLoginAt?: string | null;
   updatedAt?: string | null;
 }) {
-  const lastActiveRaw = player.lastActiveAt || player.updatedAt || null;
+  const lastActiveRaw = player.lastActiveAt || null;
   const lastLoginRaw = player.lastLoginAt || null;
 
   const lastActiveMs = lastActiveRaw ? new Date(lastActiveRaw).getTime() : 0;

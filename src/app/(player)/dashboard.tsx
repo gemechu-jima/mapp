@@ -1,4 +1,6 @@
 import AdvertisementDisplay from "@/components/common/AdvertisementDisplay";
+import AuthPromptModal from "@/components/common/AuthPromptModal";
+import NextGamePoll from "@/components/common/NextGamePoll";
 import { TranslatedText as Text } from "@/components/common/TranslatedText";
 import { useAuth } from "@/context/AuthContext";
 import GameCard from "@/features/games/GameCard";
@@ -12,16 +14,18 @@ import {banner} from "@/assets/banners/banner"
 import ComingSoonDisplay from "@/components/ComingSoonDisplay";
 import StatCard from "@/components/ui/StatCard"
 export default function PlayerDashboard() {
-  const { user } = useAuth();
+  const { user, showAuthModal, setShowAuthModal } = useAuth();
   const [myReservationsCount, setMyReservationsCount] = useState<number | null>(null);
   const [myWinsCount, setMyWinsCount] = useState(0);
   const [activeGames, setActiveGames] = useState<Game[]>([]);
   const [filter, setFilter] = useState("ALL");
 
+
   const filters = [
     { label: "All", value: "ALL" },
     { label: "Open", value: "ACTIVE" },
     { label: "Starting soon", value: "PENDING" },
+    { label: "Coming soon", value: "COMING_SOON" },
   ];
 
   useEffect(() => {
@@ -71,16 +75,22 @@ export default function PlayerDashboard() {
           Find a game and reserve your lucky numbers.
         </Text>
       </View>
-<AdvertisementDisplay ads={banner}/>
+    <AdvertisementDisplay ads={banner}/>
       {/* Stats */}
       <View className="mb-8 flex-row gap-3">
         <Pressable
-          onPress={() => router.push("/(player)/reservations")}
+          onPress={() => {
+            if (!user) {
+              setShowAuthModal(true);
+              return;
+            }
+            router.push("/(player)/reservations");
+          }}
           className="flex-1 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
         >
           <Text className="text-2xl">🎟️</Text>
           <Text className="mt-3 text-2xl font-bold text-slate-900 dark:text-white">
-            {myReservationsCount ?? "—"}
+            {user ? (myReservationsCount ?? "—") : "—"}
           </Text>
           <Text className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             My reservations
@@ -138,7 +148,9 @@ export default function PlayerDashboard() {
       </View>
 
       {/* Games list */}
-      {filteredGames.length > 0 ? (
+      {filter === "COMING_SOON" ? (
+        <ComingSoonDisplay showBackButton={false} />
+      ) : filteredGames.length > 0 ? (
         filteredGames.slice(0, 3).map((g) => (
           <GameCard
             key={g.id}
@@ -167,8 +179,16 @@ export default function PlayerDashboard() {
         </View>
       )}
 
+      {/* Next Game Poll */}
+      <NextGamePoll onRequireAuth={() => setShowAuthModal(true)} />
+
       {/* Coming soon banner */}
-      <ComingSoonDisplay />
+      {filter !== "COMING_SOON" ? <ComingSoonDisplay showBackButton={false} /> : null}
+
+      <AuthPromptModal
+        visible={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+      />
     </ScrollView>
   );
 }

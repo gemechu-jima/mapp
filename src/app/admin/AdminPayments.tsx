@@ -25,6 +25,9 @@ import {
 } from "react-native";
 
 function formatCoveredTickets(p: PaymentProof & Record<string, any>): string {
+  if (Array.isArray(p.ticketNumbers) && p.ticketNumbers.length > 0) {
+    return p.ticketNumbers.map((n: any) => `#${n}`).join(", ");
+  }
   if (Array.isArray(p.numberIds) && p.numberIds.length > 0) {
     return p.numberIds.map((id) => `#${id}`).join(", ");
   }

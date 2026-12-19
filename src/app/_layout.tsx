@@ -7,6 +7,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { api } from "../services/api";
 import { AuthProvider } from "../context/AuthContext";
+import { NotificationProvider } from "../context/NotificationContext";
 import { PreferencesProvider } from "../context/PreferencesContext";
 
 export default function RootLayout() {
@@ -22,14 +23,16 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <PreferencesProvider>
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="index" />
-            <Stack.Screen name="auth" />
-            <Stack.Screen name="(player)" />
-            <Stack.Screen name="admin" />
-          </Stack>
-        </PreferencesProvider>
+        <NotificationProvider>
+          <PreferencesProvider>
+            <Stack screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="index" />
+              <Stack.Screen name="auth" />
+              <Stack.Screen name="(player)" />
+              <Stack.Screen name="admin" />
+            </Stack>
+          </PreferencesProvider>
+        </NotificationProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

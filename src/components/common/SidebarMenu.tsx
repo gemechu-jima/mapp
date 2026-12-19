@@ -12,6 +12,7 @@ export type SidebarItem = {
 
 type SidebarMenuProps = {
   items: SidebarItem[];
+   onClick?: () => void;
 };
 
 export default function SidebarMenu({ items }: SidebarMenuProps) {

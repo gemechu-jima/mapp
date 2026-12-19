@@ -2,6 +2,7 @@ import { GameStatus, type Game } from "@/types/game";
 import { CalendarClock, Clock3, Hash, Ticket } from "lucide-react-native";
 import { Pressable, View } from "react-native";
 import { TranslatedText as Text } from "@/components/common/TranslatedText";
+import { ImageSlider } from "@/components/common/ImageSlider";
 
 type GameCardProps = {
   game: Game;
@@ -57,6 +58,9 @@ export default function GameCard({ game, onPress }: GameCardProps) {
 
   return (
     <View className="mb-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+      {game.imageUrl ? (
+        <ImageSlider imageUrl={game.imageUrl} className="mb-4" />
+      ) : null}
       <View className="mb-4 flex-row items-start justify-between">
         <View className="mr-3 flex-1">
           <Text className="text-lg font-bold text-slate-900 dark:text-white">

@@ -5,10 +5,10 @@ import AdminSidebar from "@/components/layout/AdminSidebar";
 import PlayerSidebar from "@/components/layout/PlayerSidebar";
 import BottomNavigation from "./BottomNavigation";
 import { useAuth } from "@/context/AuthContext";
+import { useNotifications } from "@/context/NotificationContext";
 import { PaymentService } from "@/services/payment.service";
-import { NotificationService } from "@/services/notification.service";
 import { router } from "expo-router";
-import { Bell } from "lucide-react-native";
+import { Bell, LogIn } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,39 +19,40 @@ type Props = { role: "player" | "admin"; children: ReactNode };
 
 export default function DashboardShell({ role, children }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
   const insets = useSafeAreaInsets();
   const { i18n } = useTranslation();
-  const { user } = useAuth();
+  const { user, showAuthModal, setShowAuthModal } = useAuth();
+  const { unreadCount: notifUnreadCount } = useNotifications();
   const title = role === "admin" ? "Game Admin" : "Game";
+  const unreadCount =
+    role === "admin"
+      ? pendingPaymentsCount + notifUnreadCount
+      : notifUnreadCount;
 
   useEffect(() => {
     let active = true;
 
-    if (role === "admin") {
+    if (role === "admin" && user?.id) {
       PaymentService.getAll()
         .then((list) => {
           if (!active) return;
           const items = Array.isArray(list) ? list : [];
           const underReview = items.filter(
-            (p) => p.status === "UNDER_REVIEW"
+            (p) =>
+              p.status === "UNDER_REVIEW" || String(p.status) === "SUBMITTED",
           ).length;
-          setUnreadCount(underReview);
+          setPendingPaymentsCount(underReview);
         })
         .catch(() => {});
     } else {
-      NotificationService.getUnreadCount()
-        .then((res) => {
-          if (!active) return;
-          setUnreadCount(Number(res?.unreadCount ?? 0));
-        })
-        .catch(() => {});
+      setPendingPaymentsCount(0);
     }
 
     return () => {
       active = false;
     };
-  }, [role]);
+  }, [role, user?.id]);
 
   return (
     <View
@@ -64,7 +65,15 @@ export default function DashboardShell({ role, children }: Props) {
     >
       <View className="z-20 flex-row items-center justify-between border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-950">
         <View className="flex-1 flex-row items-center gap-2">
-          <HamburgerButton onPress={() => setMenuOpen(true)} />
+        <HamburgerButton
+          onPress={() => {
+            if (!user) {
+              setShowAuthModal(true);
+            } else {
+              setMenuOpen(true);
+            }
+          }}
+        />
           <View className="flex-1 min-w-0">
             <Text
               numberOfLines={1}
@@ -85,27 +94,42 @@ export default function DashboardShell({ role, children }: Props) {
         </View>
         <View className="flex-row items-center gap-1">
           <PublicHeader compact />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={translateUiText("Notifications", i18n.language)}
-            onPress={() =>
-              router.push(
-                role === "admin"
-                  ? "/admin/notifications"
-                  : "/(player)/notifications",
-              )
-            }
-            className="relative rounded-xl p-2"
-          >
-            <Bell size={20} color="#64748b" />
-            {unreadCount > 0 ? (
-              <View className="absolute right-1 top-1 h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1">
-                <Text className="text-[10px] font-bold text-white">
-                  {unreadCount > 9 ? "9+" : unreadCount}
-                </Text>
-              </View>
-            ) : null}
-          </Pressable>
+          {user ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={translateUiText(
+                "Notifications",
+                i18n.language,
+              )}
+              onPress={() =>
+                router.push(
+                  role === "admin"
+                    ? "/admin/notifications"
+                    : "/(player)/notifications",
+                )
+              }
+              className="relative rounded-xl p-2"
+            >
+              <Bell size={20} color="#64748b" />
+              {unreadCount > 0 ? (
+                <View className="absolute right-1 top-1 h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1">
+                  <Text className="text-[10px] font-bold text-white">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </Text>
+                </View>
+              ) : null}
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={translateUiText("Sign In", i18n.language)}
+              onPress={() => router.push("/auth/login")}
+              className="flex-row items-center gap-1 rounded-xl bg-blue-600 px-3 py-1.5"
+            >
+              <LogIn size={14} color="#ffffff" />
+              <Text className="text-xs font-semibold text-white">Sign In</Text>
+            </Pressable>
+          )}
         </View>
       </View>
 
